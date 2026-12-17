@@ -79,6 +79,12 @@ export default function AdminDashboardPage() {
   const [roomPassword, setRoomPassword] = useState('');
   const [roomMap, setRoomMap] = useState('Bermuda');
   const [roomReleaseNow, setRoomReleaseNow] = useState(true);
+  const [roomAssignmentMode, setRoomAssignmentMode] = useState('selected');
+  const [roomSelectedUserIds, setRoomSelectedUserIds] = useState([]);
+  const [roomPlayerSearch, setRoomPlayerSearch] = useState('');
+  const [editingRoomId, setEditingRoomId] = useState(null);
+  const [editRoomMode, setEditRoomMode] = useState('selected');
+  const [editRoomUserIds, setEditRoomUserIds] = useState([]);
 
   // CMS / Points forms
   const [bnrTitle, setBnrTitle] = useState('');
@@ -192,12 +198,33 @@ export default function AdminDashboardPage() {
           roomPassword,
           mapName: roomMap,
           isReleased: roomReleaseNow,
+          assignmentMode: roomAssignmentMode,
+          assignedUserIds: roomAssignmentMode === 'selected' ? roomSelectedUserIds : [],
         },
       });
       setRoomName('');
       setRoomCodeId('');
       setRoomPassword('');
-      setNotice('Match room saved!');
+      setRoomSelectedUserIds([]);
+      setNotice('Match room saved with selected player access!');
+      await loadAdmin();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleSaveRoomPlayers(roomId) {
+    setError('');
+    try {
+      await apiRequest(`/api/admin/rooms/${roomId}/players`, {
+        method: 'PATCH',
+        body: {
+          assignmentMode: editRoomMode,
+          assignedUserIds: editRoomMode === 'selected' ? editRoomUserIds : [],
+        },
+      });
+      setEditingRoomId(null);
+      setNotice('Room player selection updated!');
       await loadAdmin();
     } catch (err) {
       setError(err.message);
@@ -336,47 +363,67 @@ export default function AdminDashboardPage() {
             </button>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <input
-              type="text"
-              required
-              value={trnName}
-              onChange={(e) => {
-                if (trnGame !== gameFilter) syncGameSelection(gameFilter);
-                setTrnName(e.target.value);
-              }}
-              placeholder="Tournament Name"
-              className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
-            />
-            <select
-              value={trnGame === gameFilter ? trnFormat : GAME_FORMATS[gameFilter][0]}
-              onChange={(e) => {
-                setTrnGame(gameFilter);
-                setTrnFormat(e.target.value);
-              }}
-              className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
-            >
-              {GAME_FORMATS[gameFilter].map((fmt) => (
-                <option key={fmt} value={fmt}>
-                  {fmt}
-                </option>
-              ))}
-            </select>
-            <input
-              type="number"
-              min={2}
-              value={trnMax}
-              onChange={(e) => setTrnMax(e.target.value)}
-              placeholder="Max Players"
-              className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
-            />
-            <input
-              type="number"
-              min={0}
-              value={trnReward}
-              onChange={(e) => setTrnReward(e.target.value)}
-              placeholder="Reward Pts"
-              className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
-            />
+            <div>
+              <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                Tournament Name
+              </label>
+              <input
+                type="text"
+                required
+                value={trnName}
+                onChange={(e) => {
+                  if (trnGame !== gameFilter) syncGameSelection(gameFilter);
+                  setTrnName(e.target.value);
+                }}
+                placeholder="e.g. Bermuda Solo Cup"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                Match Format
+              </label>
+              <select
+                value={trnGame === gameFilter ? trnFormat : GAME_FORMATS[gameFilter][0]}
+                onChange={(e) => {
+                  setTrnGame(gameFilter);
+                  setTrnFormat(e.target.value);
+                }}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              >
+                {GAME_FORMATS[gameFilter].map((fmt) => (
+                  <option key={fmt} value={fmt}>
+                    {fmt}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                Max Players
+              </label>
+              <input
+                type="number"
+                min={2}
+                value={trnMax}
+                onChange={(e) => setTrnMax(e.target.value)}
+                placeholder="e.g. 48"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                Winner Reward Coins
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={trnReward}
+                onChange={(e) => setTrnReward(e.target.value)}
+                placeholder="e.g. 250"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+            </div>
           </div>
           <div className="flex gap-2">
             <input
@@ -684,106 +731,385 @@ export default function AdminDashboardPage() {
           </div>
         )}
 
-        {section === 'rooms' && (
-          <div className="space-y-4">
-            <form
-              onSubmit={handleCreateRoom}
-              className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-            >
-              <h2 className="text-base font-black text-slate-900">
-                Assign Custom Room ID &amp; Password (Free Fire / BGMI)
-              </h2>
-              <div className="grid gap-3 sm:grid-cols-3">
-                <select
-                  value={roomTrnId}
-                  onChange={(e) => setRoomTrnId(e.target.value)}
-                  className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
-                >
-                  {data.tournaments.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      [{t.gameSlug.toUpperCase()}] {t.name}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  required
-                  value={roomName}
-                  onChange={(e) => setRoomName(e.target.value)}
-                  placeholder="Room Name (e.g. Lobby #1)"
-                  className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
-                />
-                <input
-                  type="text"
-                  value={roomMap}
-                  onChange={(e) => setRoomMap(e.target.value)}
-                  placeholder="Map (Bermuda / Erangel)"
-                  className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
-                />
-              </div>
-              <div className="grid gap-3 sm:grid-cols-3">
-                <input
-                  type="text"
-                  required
-                  value={roomCodeId}
-                  onChange={(e) => setRoomCodeId(e.target.value)}
-                  placeholder="Room ID (e.g. FF-102938)"
-                  className="rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs"
-                />
-                <input
-                  type="text"
-                  required
-                  value={roomPassword}
-                  onChange={(e) => setRoomPassword(e.target.value)}
-                  placeholder="Room Password"
-                  className="rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs"
-                />
-                <label className="flex items-center gap-2 text-xs font-bold text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={roomReleaseNow}
-                    onChange={(e) => setRoomReleaseNow(e.target.checked)}
-                  />
-                  Release immediately to registered players
-                </label>
-              </div>
-              <button
-                type="submit"
-                className="rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-black text-white"
-              >
-                Create Match Room
-              </button>
-            </form>
+        {section === 'rooms' && (() => {
+          const activeRegs = data.registrations.filter(
+            (r) => r.tournamentId === roomTrnId && r.status !== 'cancelled'
+          );
+          const filteredRegs = activeRegs.filter((r) => {
+            const q = roomPlayerSearch.trim().toLowerCase();
+            if (!q) return true;
+            return (
+              r.inGameName?.toLowerCase().includes(q) ||
+              r.inGameId?.toLowerCase().includes(q) ||
+              r.player?.displayName?.toLowerCase().includes(q) ||
+              r.player?.username?.toLowerCase().includes(q)
+            );
+          });
 
-            <div className="space-y-2">
-              {data.rooms.map((rm) => (
-                <div
-                  key={rm.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-4 text-xs"
-                >
+          function toggleRoomPlayer(uid) {
+            setRoomSelectedUserIds((prev) =>
+              prev.includes(uid) ? prev.filter((id) => id !== uid) : [...prev, uid]
+            );
+          }
+
+          return (
+            <div className="space-y-4">
+              <form
+                onSubmit={handleCreateRoom}
+                className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+              >
+                <h2 className="text-base font-black text-slate-900">
+                  Assign Custom Room ID &amp; Password (Free Fire / BGMI)
+                </h2>
+                <div className="grid gap-3 sm:grid-cols-3">
                   <div>
-                    <div className="font-black text-slate-900">
-                      [{rm.gameSlug.toUpperCase()}] {rm.roomName} ({rm.mapName})
+                    <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                      Select Tournament
+                    </label>
+                    <select
+                      required
+                      value={roomTrnId}
+                      onChange={(e) => {
+                        setRoomTrnId(e.target.value);
+                        setRoomSelectedUserIds([]);
+                      }}
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                    >
+                      {data.tournaments.length === 0 ? (
+                        <option value="">No tournaments created yet</option>
+                      ) : (
+                        data.tournaments.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            [{t.gameSlug.toUpperCase()}] {t.name}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                      Room Name
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={roomName}
+                      onChange={(e) => setRoomName(e.target.value)}
+                      placeholder="e.g. Lobby #1"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold text-slate-600">Map</label>
+                    <input
+                      type="text"
+                      value={roomMap}
+                      onChange={(e) => setRoomMap(e.target.value)}
+                      placeholder="Bermuda / Erangel"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                    />
+                  </div>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                      Game Room ID
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={roomCodeId}
+                      onChange={(e) => setRoomCodeId(e.target.value)}
+                      placeholder="e.g. 12345678"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                      Game Room Password
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={roomPassword}
+                      onChange={(e) => setRoomPassword(e.target.value)}
+                      placeholder="Room Password"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs"
+                    />
+                  </div>
+                  <label className="flex items-center gap-2 pt-4 text-xs font-bold text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={roomReleaseNow}
+                      onChange={(e) => setRoomReleaseNow(e.target.checked)}
+                    />
+                    Release immediately to chosen players
+                  </label>
+                </div>
+
+                {/* Choose Registered Players Who Can View ID & Password */}
+                <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-black text-slate-900">
+                        Who Can View Room ID &amp; Password?
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        Prevent extra players from entering — only selected registered players will see credentials.
+                      </div>
                     </div>
-                    <div className="font-mono text-slate-600">
-                      ID: {rm.roomCodeId} &bull; PASS: {rm.roomPassword}
+                    <div className="flex gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setRoomAssignmentMode('selected')}
+                        className={`rounded-lg px-3 py-1 text-[11px] font-black transition ${
+                          roomAssignmentMode === 'selected'
+                            ? 'bg-blue-600 text-white'
+                            : 'bg-white text-slate-600 border border-slate-200'
+                        }`}
+                      >
+                        Only Selected ({roomSelectedUserIds.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRoomAssignmentMode('all')}
+                        className={`rounded-lg px-3 py-1 text-[11px] font-black transition ${
+                          roomAssignmentMode === 'all'
+                            ? 'bg-blue-600 text-white'
+                            : 'bg-white text-slate-600 border border-slate-200'
+                        }`}
+                      >
+                        All Registered ({activeRegs.length})
+                      </button>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleReleaseRoom(rm.id, !rm.isReleased)}
-                    className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-bold text-white ${
-                      rm.isReleased ? 'bg-slate-600' : 'bg-emerald-600'
-                    }`}
-                  >
-                    <Unlock className="h-3.5 w-3.5" />
-                    {rm.isReleased ? 'Lock Room' : 'Release Now'}
-                  </button>
+
+                  {roomAssignmentMode === 'selected' && (
+                    <div className="mt-3 space-y-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={roomPlayerSearch}
+                          onChange={(e) => setRoomPlayerSearch(e.target.value)}
+                          placeholder="Search player IGN / UID..."
+                          className="min-w-[160px] flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setRoomSelectedUserIds(activeRegs.map((r) => r.userId))}
+                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                        >
+                          Select All
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRoomSelectedUserIds(activeRegs.slice(0, 12).map((r) => r.userId))
+                          }
+                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                        >
+                          First 12
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRoomSelectedUserIds(activeRegs.slice(0, 24).map((r) => r.userId))
+                          }
+                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                        >
+                          First 24
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRoomSelectedUserIds([])}
+                          className="rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50"
+                        >
+                          Clear
+                        </button>
+                      </div>
+
+                      {activeRegs.length === 0 ? (
+                        <p className="rounded-lg bg-white p-2.5 text-[11px] text-slate-500">
+                          No registered players yet for this tournament. Players can be selected after they register (or anytime later via Edit Players).
+                        </p>
+                      ) : (
+                        <div className="grid max-h-48 gap-1.5 overflow-y-auto sm:grid-cols-2">
+                          {filteredRegs.map((reg) => {
+                            const checked = roomSelectedUserIds.includes(reg.userId);
+                            return (
+                              <label
+                                key={reg.id}
+                                className={`flex cursor-pointer items-center justify-between rounded-lg border px-2.5 py-1.5 text-xs ${
+                                  checked
+                                    ? 'border-blue-500 bg-blue-50'
+                                    : 'border-slate-200 bg-white'
+                                }`}
+                              >
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => toggleRoomPlayer(reg.userId)}
+                                    className="accent-blue-600"
+                                  />
+                                  <div className="min-w-0">
+                                    <div className="truncate font-bold text-slate-900">
+                                      {reg.inGameName || reg.player?.displayName}
+                                    </div>
+                                    <div className="truncate text-[10px] text-slate-500">
+                                      @{reg.player?.username} &bull; UID: {reg.inGameId}
+                                    </div>
+                                  </div>
+                                </div>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
-              ))}
+
+                <button
+                  type="submit"
+                  disabled={!roomTrnId}
+                  className="rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-black text-white disabled:opacity-40"
+                >
+                  Create Match Room
+                </button>
+              </form>
+
+              <div className="space-y-2.5">
+                {data.rooms.map((rm) => {
+                  const roomRegs = data.registrations.filter(
+                    (r) => r.tournamentId === rm.tournamentId && r.status !== 'cancelled'
+                  );
+                  const mode = rm.assignmentMode || (rm.assignedUserIds?.length > 0 ? 'selected' : 'all');
+                  const isEditing = editingRoomId === rm.id;
+
+                  return (
+                    <div
+                      key={rm.id}
+                      className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="font-black text-slate-900">
+                            [{rm.gameSlug.toUpperCase()}] {rm.roomName} ({rm.mapName})
+                          </div>
+                          <div className="font-mono text-slate-600">
+                            ID: {rm.roomCodeId} &bull; PASS: {rm.roomPassword}
+                          </div>
+                          <div className="mt-1 text-[11px] font-bold text-blue-700">
+                            {mode === 'selected'
+                              ? `Selected Players Only: ${rm.assignedUserIds?.length || 0} / ${roomRegs.length} registered`
+                              : `All Registered Players (${roomRegs.length})`}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isEditing) {
+                                setEditingRoomId(null);
+                              } else {
+                                setEditingRoomId(rm.id);
+                                setEditRoomMode(mode);
+                                setEditRoomUserIds(rm.assignedUserIds || []);
+                              }
+                            }}
+                            className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 font-bold text-blue-700"
+                          >
+                            {isEditing ? 'Cancel Edit' : 'Edit Selected Players'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleReleaseRoom(rm.id, !rm.isReleased)}
+                            className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-bold text-white ${
+                              rm.isReleased ? 'bg-slate-600' : 'bg-emerald-600'
+                            }`}
+                          >
+                            <Unlock className="h-3.5 w-3.5" />
+                            {rm.isReleased ? 'Lock Room' : 'Release Now'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {isEditing && (
+                        <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setEditRoomMode('selected')}
+                                className={`rounded-lg px-2.5 py-1 text-[11px] font-black ${
+                                  editRoomMode === 'selected'
+                                    ? 'bg-blue-600 text-white'
+                                    : 'bg-white text-slate-600'
+                                }`}
+                              >
+                                Only Selected ({editRoomUserIds.length})
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditRoomMode('all')}
+                                className={`rounded-lg px-2.5 py-1 text-[11px] font-black ${
+                                  editRoomMode === 'all'
+                                    ? 'bg-blue-600 text-white'
+                                    : 'bg-white text-slate-600'
+                                }`}
+                              >
+                                All Registered
+                              </button>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleSaveRoomPlayers(rm.id)}
+                              className="rounded-lg bg-emerald-600 px-3 py-1 text-[11px] font-black text-white"
+                            >
+                              Save Selected Players
+                            </button>
+                          </div>
+
+                          {editRoomMode === 'selected' && (
+                            <div className="grid max-h-44 gap-1.5 overflow-y-auto sm:grid-cols-2">
+                              {roomRegs.map((reg) => {
+                                const checked = editRoomUserIds.includes(reg.userId);
+                                return (
+                                  <label
+                                    key={reg.id}
+                                    className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() =>
+                                        setEditRoomUserIds((prev) =>
+                                          prev.includes(reg.userId)
+                                            ? prev.filter((id) => id !== reg.userId)
+                                            : [...prev, reg.userId]
+                                        )
+                                      }
+                                      className="accent-blue-600"
+                                    />
+                                    <span className="truncate font-bold text-slate-800">
+                                      {reg.inGameName || reg.player?.displayName} ({reg.inGameId})
+                                    </span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {section === 'ludo_monitor' && (
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">

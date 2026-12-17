@@ -116,9 +116,11 @@ export function createTournamentService(store, ludoService, broadcaster) {
       .map((rm) => {
         const released =
           rm.isReleased || new Date(rm.releaseAt).getTime() <= Date.now();
+        const mode = rm.assignmentMode || (rm.assignedUserIds.length > 0 ? 'selected' : 'all');
         const assigned =
-          rm.assignedUserIds.length === 0 ||
-          (viewerUser && rm.assignedUserIds.includes(viewerUser.id));
+          mode === 'selected'
+            ? Boolean(viewerUser && rm.assignedUserIds.includes(viewerUser.id))
+            : true;
         const canSeeCredentials = isAdmin || (isRegistered && released && assigned);
 
         return {
@@ -130,6 +132,9 @@ export function createTournamentService(store, ludoService, broadcaster) {
           releaseAt: rm.releaseAt,
           isReleased: released,
           status: rm.status,
+          assignmentMode: mode,
+          assignedCount: rm.assignedUserIds.length,
+          isAssignedViewer: assigned,
           credentialsVisible: canSeeCredentials,
           roomCodeId: canSeeCredentials ? rm.roomCodeId : null,
           roomPassword: canSeeCredentials ? rm.roomPassword : null,
@@ -485,6 +490,7 @@ export function createTournamentService(store, ludoService, broadcaster) {
       mapName = 'Bermuda',
       releaseAt,
       isReleased = false,
+      assignmentMode,
       assignedUserIds = [],
     } = payload || {};
 
@@ -497,6 +503,16 @@ export function createTournamentService(store, ludoService, broadcaster) {
       .filter((r) => r.tournamentId === tournamentId && r.status !== 'cancelled')
       .map((r) => r.userId);
 
+    const uniqueSelected = Array.from(
+      new Set((Array.isArray(assignedUserIds) ? assignedUserIds : []).map(String))
+    );
+    const mode =
+      assignmentMode === 'all' || assignmentMode === 'selected'
+        ? assignmentMode
+        : uniqueSelected.length > 0
+          ? 'selected'
+          : 'all';
+
     const room = {
       id: id('rm'),
       tournamentId,
@@ -507,14 +523,16 @@ export function createTournamentService(store, ludoService, broadcaster) {
       mapName: String(mapName).trim(),
       releaseAt: releaseAt || new Date().toISOString(),
       isReleased: Boolean(isReleased),
-      assignedUserIds: assignedUserIds.length > 0 ? assignedUserIds : regUsers,
+      assignmentMode: mode,
+      assignedUserIds: mode === 'selected' ? uniqueSelected : regUsers,
       status: isReleased ? 'released' : 'scheduled',
       createdAt: new Date().toISOString(),
     };
 
     db.matchRooms.unshift(room);
     if (room.isReleased) {
-      for (const uid of room.assignedUserIds) {
+      const notifyTargets = mode === 'selected' ? room.assignedUserIds : regUsers;
+      for (const uid of notifyTargets) {
         db.notifications.unshift({
           id: id('ntf'),
           userId: uid,
@@ -530,6 +548,49 @@ export function createTournamentService(store, ludoService, broadcaster) {
       tournamentId,
       roomName: room.roomName,
       isReleased: room.isReleased,
+      assignmentMode: room.assignmentMode,
+      assignedCount: room.assignedUserIds.length,
+    });
+    store.save();
+    return room;
+  }
+
+  function updateMatchRoomPlayers(adminUser, roomId, { assignmentMode = 'selected', assignedUserIds = [] } = {}) {
+    const db = store.getState();
+    const room = db.matchRooms.find((r) => r.id === roomId);
+    if (!room) throw new Error('Room not found');
+    const mode = assignmentMode === 'all' ? 'all' : 'selected';
+    const prevSet = new Set(room.assignedUserIds || []);
+    const uniqueSelected = Array.from(
+      new Set((Array.isArray(assignedUserIds) ? assignedUserIds : []).map(String))
+    );
+
+    const regUsers = db.registrations
+      .filter((r) => r.tournamentId === room.tournamentId && r.status !== 'cancelled')
+      .map((r) => r.userId);
+
+    room.assignmentMode = mode;
+    room.assignedUserIds = mode === 'selected' ? uniqueSelected : regUsers;
+
+    if (room.isReleased) {
+      const trn = db.arenaTournaments.find((t) => t.id === room.tournamentId);
+      const notifyTargets = room.assignedUserIds.filter((uid) => !prevSet.has(uid));
+      for (const uid of notifyTargets) {
+        db.notifications.unshift({
+          id: id('ntf'),
+          userId: uid,
+          gameSlug: room.gameSlug,
+          title: `Selected for ${room.roomName}`,
+          message: `You were selected by Admin! Open ${trn?.name || room.roomName} to view Room ID & Password.`,
+          isRead: false,
+          createdAt: new Date().toISOString(),
+        });
+      }
+    }
+
+    logAdmin(adminUser.id, 'UPDATE_ROOM_PLAYERS', 'match_room', room.id, {
+      assignmentMode: room.assignmentMode,
+      assignedCount: room.assignedUserIds.length,
     });
     store.save();
     return room;
@@ -544,11 +605,12 @@ export function createTournamentService(store, ludoService, broadcaster) {
     if (room.isReleased) {
       room.releaseAt = new Date().toISOString();
       const trn = db.arenaTournaments.find((t) => t.id === room.tournamentId);
+      const mode = room.assignmentMode || (room.assignedUserIds.length > 0 ? 'selected' : 'all');
       const targets =
-        room.assignedUserIds.length > 0
+        mode === 'selected'
           ? room.assignedUserIds
           : db.registrations
-              .filter((r) => r.tournamentId === room.tournamentId)
+              .filter((r) => r.tournamentId === room.tournamentId && r.status !== 'cancelled')
               .map((r) => r.userId);
       for (const uid of targets) {
         db.notifications.unshift({
@@ -1017,6 +1079,7 @@ export function createTournamentService(store, ludoService, broadcaster) {
     addTeamMember,
     removeTeamMember,
     createMatchRoom,
+    updateMatchRoomPlayers,
     releaseMatchRoom,
     submitMatchResult,
     verifyMatchResult,

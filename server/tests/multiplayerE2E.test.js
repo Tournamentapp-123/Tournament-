@@ -445,6 +445,31 @@ test('Two separate player accounts: rooms, live WS gameplay, reconnection, match
     assert.equal(ffStrangerView.data.tournament.rooms[0].credentialsVisible, false);
     assert.equal(ffStrangerView.data.tournament.rooms[0].roomCodeId, null);
 
+    // Admin restricts room to ONLY selected registered player u1 -> registered player u2 must NOT see ID/pass
+    const restrictRes = await api(baseUrl, `/api/admin/rooms/${ffRoom.data.room.id}/players`, {
+      method: 'PATCH',
+      token: adminToken,
+      body: { assignmentMode: 'selected', assignedUserIds: [u1.id] },
+    });
+    assert.equal(restrictRes.status, 200);
+    const ffU1View = await api(baseUrl, `/api/tournaments/${ffId}`, { token: t1 });
+    assert.equal(ffU1View.data.tournament.rooms[0].credentialsVisible, true);
+    const ffU2BlockedView = await api(baseUrl, `/api/tournaments/${ffId}`, { token: t2 });
+    assert.equal(ffU2BlockedView.data.tournament.rooms[0].credentialsVisible, false);
+    assert.equal(ffU2BlockedView.data.tournament.rooms[0].isAssignedViewer, false);
+    assert.equal(ffU2BlockedView.data.tournament.rooms[0].roomCodeId, null);
+    assert.equal(ffU2BlockedView.data.tournament.rooms[0].roomPassword, null);
+
+    // Admin adds u2 to selected list -> u2 now sees credentials
+    await api(baseUrl, `/api/admin/rooms/${ffRoom.data.room.id}/players`, {
+      method: 'PATCH',
+      token: adminToken,
+      body: { assignmentMode: 'selected', assignedUserIds: [u1.id, u2.id] },
+    });
+    const ffU2AllowedView = await api(baseUrl, `/api/tournaments/${ffId}`, { token: t2 });
+    assert.equal(ffU2AllowedView.data.tournament.rooms[0].credentialsVisible, true);
+    assert.equal(ffU2AllowedView.data.tournament.rooms[0].roomCodeId, 'FF-999111');
+
     // Player submits Free Fire result -> Admin verifies -> Leaderboard updates
     const ffSubmit = await api(baseUrl, `/api/tournaments/${ffId}/results`, {
       method: 'POST',

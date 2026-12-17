@@ -612,6 +612,19 @@ export function createArenaServer({ dataFilePath, enableTimer = true } = {}) {
     }
   });
 
+  app.patch('/api/admin/rooms/:roomId/players', requireAuth, requireAdmin, (req, res) => {
+    try {
+      const room = tournamentService.updateMatchRoomPlayers(
+        req.user,
+        req.params.roomId,
+        req.body || {}
+      );
+      res.json({ room });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
   app.post('/api/admin/results/:resultId/verify', requireAuth, requireAdmin, (req, res) => {
     try {
       const result = tournamentService.verifyMatchResult(
