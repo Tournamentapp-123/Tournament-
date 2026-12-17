@@ -682,32 +682,169 @@ export function createStore(dataFilePath) {
     return loaded;
   }
 
+  function syncEnvAdmin(targetState) {
+    const envUser = String(process.env.ADMIN_USERNAME || '').trim().toLowerCase();
+    const envPass = String(process.env.ADMIN_PASSWORD || '');
+    const envDisplay = String(process.env.ADMIN_DISPLAY_NAME || 'Arena Admin').trim();
+    if (!envUser || !envPass) return targetState;
+
+    const now = new Date().toISOString();
+    if (process.env.NODE_ENV === 'production' && envUser !== 'arena_admin') {
+      targetState.users = targetState.users.filter((u) => u.username !== 'arena_admin');
+    }
+
+    const existing = targetState.users.find((u) => u.username.toLowerCase() === envUser);
+    if (existing) {
+      existing.role = 'admin';
+      existing.displayName = envDisplay || existing.displayName;
+      existing.passwordHash = hashPassword(envPass);
+    } else {
+      const adminId = `usr_admin_${crypto.createHash('sha1').update(envUser).digest('hex').slice(0, 8)}`;
+      targetState.users.unshift({
+        id: adminId,
+        username: envUser,
+        displayName: envDisplay,
+        role: 'admin',
+        avatarColor: '#2563EB',
+        passwordHash: hashPassword(envPass),
+        eloRating: 1300,
+        arenaCoins: 1000,
+        trophies: 5,
+        lastDailyClaimAt: null,
+        createdAt: now,
+      });
+      if (!targetState.stats[adminId]) {
+        targetState.stats[adminId] = {
+          userId: adminId,
+          matchesPlayed: 0,
+          wins: 0,
+          losses: 0,
+          tokensCaptured: 0,
+          tokensHomed: 0,
+          sixesRolled: 0,
+          eloRating: 1300,
+          winStreak: 0,
+          bestStreak: 0,
+          updatedAt: now,
+        };
+      }
+    }
+    return targetState;
+  }
+
   let state;
+  const supabaseEnabled = Boolean(
+    !dataFilePath &&
+      process.env.SUPABASE_URL &&
+      process.env.SUPABASE_SERVICE_ROLE_KEY
+  );
+  let supabaseSyncChain = Promise.resolve();
+  let supabaseReady = false;
+
+  async function pushStateToSupabase(snapshot) {
+    if (!supabaseEnabled) return;
+    const url = process.env.SUPABASE_URL;
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const res = await fetch(`${url}/rest/v1/arena_app_state`, {
+      method: 'POST',
+      headers: {
+        apikey: key,
+        Authorization: `Bearer ${key}`,
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates',
+      },
+      body: JSON.stringify({
+        id: 'main',
+        state_json: snapshot,
+        updated_at: new Date().toISOString(),
+      }),
+    });
+    if (!res.ok) {
+      const txt = await res.text();
+      throw new Error(`Supabase state sync failed (${res.status}): ${txt}`);
+    }
+  }
+
+  function scheduleSupabaseSync() {
+    if (!supabaseEnabled || !supabaseReady) return;
+    const snapshot = JSON.parse(JSON.stringify(state));
+    supabaseSyncChain = supabaseSyncChain
+      .then(() => pushStateToSupabase(snapshot))
+      .catch((err) => {
+        console.warn('[Supabase Sync]', err.message);
+      });
+  }
+
+  async function initPersistence() {
+    if (!supabaseEnabled) return false;
+    const url = process.env.SUPABASE_URL;
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    try {
+      const res = await fetch(
+        `${url}/rest/v1/arena_app_state?id=eq.main&select=state_json`,
+        {
+          headers: {
+            apikey: key,
+            Authorization: `Bearer ${key}`,
+          },
+        }
+      );
+      if (!res.ok) {
+        const txt = await res.text();
+        console.warn(
+          `[Supabase] Persistent table not ready (${res.status}). Run 005_arena_persistence_and_admin.sql if needed: ${txt}`
+        );
+        return false;
+      }
+      const rows = await res.json();
+      supabaseReady = true;
+      if (Array.isArray(rows) && rows.length > 0 && rows[0]?.state_json) {
+        state = syncEnvAdmin(migrateState(rows[0].state_json));
+        saveLocalOnly();
+        await pushStateToSupabase(state);
+        console.log('[Supabase] Loaded authoritative state from arena_app_state');
+      } else {
+        state = syncEnvAdmin(state);
+        saveLocalOnly();
+        await pushStateToSupabase(state);
+        console.log('[Supabase] Seeded initial state into arena_app_state');
+      }
+      return true;
+    } catch (err) {
+      console.warn('[Supabase] Startup sync warning:', err.message);
+      return false;
+    }
+  }
 
   function load() {
     ensureDir();
     if (!fs.existsSync(resolvedPath)) {
-      state = createSeedState();
-      save();
+      state = syncEnvAdmin(createSeedState());
+      saveLocalOnly();
       return state;
     }
     try {
       const raw = fs.readFileSync(resolvedPath, 'utf8');
-      state = migrateState(JSON.parse(raw));
-      save();
+      state = syncEnvAdmin(migrateState(JSON.parse(raw)));
+      saveLocalOnly();
       return state;
     } catch {
-      state = createSeedState();
-      save();
+      state = syncEnvAdmin(createSeedState());
+      saveLocalOnly();
       return state;
     }
   }
 
-  function save() {
+  function saveLocalOnly() {
     ensureDir();
     const tmpPath = `${resolvedPath}.${crypto.randomBytes(4).toString('hex')}.tmp`;
     fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), 'utf8');
     fs.renameSync(tmpPath, resolvedPath);
+  }
+
+  function save() {
+    saveLocalOnly();
+    scheduleSupabaseSync();
   }
 
   load();
@@ -716,5 +853,6 @@ export function createStore(dataFilePath) {
     getState: () => state,
     save,
     reload: load,
+    initPersistence,
   };
 }

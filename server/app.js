@@ -161,6 +161,12 @@ export function createArenaServer({ dataFilePath, enableTimer = true } = {}) {
 
   // --- AUTH ROUTES ---
   app.get('/api/auth/demo-accounts', (req, res) => {
+    if (
+      process.env.NODE_ENV === 'production' &&
+      process.env.ENABLE_DEMO_ACCOUNTS !== 'true'
+    ) {
+      return res.json({ accounts: [], productionMode: true });
+    }
     const db = store.getState();
     const demos = db.users
       .filter((u) =>
@@ -169,7 +175,7 @@ export function createArenaServer({ dataFilePath, enableTimer = true } = {}) {
         )
       )
       .map(ludoService.sanitizeUser);
-    res.json({ accounts: demos });
+    res.json({ accounts: demos, productionMode: false });
   });
 
   app.post('/api/auth/register', (req, res) => {

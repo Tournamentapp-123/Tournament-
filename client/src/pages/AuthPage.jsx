@@ -162,49 +162,51 @@ export default function AuthPage() {
         </form>
       </div>
 
-      <div className="w-full rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:w-80">
-        <div className="flex items-center gap-2 text-blue-600">
-          <Sparkles className="h-4 w-4" />
-          <h2 className="text-xs font-black uppercase tracking-wider">Quick Test Accounts</h2>
-        </div>
-        <p className="mt-1.5 text-xs text-slate-500">
-          Use two tabs with different accounts below to test real-time multiplayer Ludo.
-        </p>
+      {demoAccounts.length > 0 && (
+        <div className="w-full rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:w-80">
+          <div className="flex items-center gap-2 text-blue-600">
+            <Sparkles className="h-4 w-4" />
+            <h2 className="text-xs font-black uppercase tracking-wider">Quick Test Accounts</h2>
+          </div>
+          <p className="mt-1.5 text-xs text-slate-500">
+            Use two tabs with different accounts below to test real-time multiplayer Ludo.
+          </p>
 
-        <div className="mt-4 space-y-2.5">
-          {demoAccounts.map((acc) => (
-            <button
-              key={acc.id}
-              type="button"
-              disabled={submitting}
-              onClick={() => quickDemoSignIn(acc)}
-              className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 p-3 text-left transition hover:border-blue-500 hover:bg-blue-50/50"
-            >
-              <div className="flex items-center gap-2.5">
-                <span
-                  className="flex h-8 w-8 items-center justify-center rounded-full text-xs font-black text-white"
-                  style={{ backgroundColor: acc.avatarColor }}
-                >
-                  {acc.displayName[0]}
-                </span>
-                <div>
-                  <div className="text-xs font-bold text-slate-900">{acc.displayName}</div>
-                  <div className="text-[11px] text-slate-500">@{acc.username}</div>
-                </div>
-              </div>
-              <span
-                className={`rounded-md px-2 py-1 text-[11px] font-bold ${
-                  acc.role === 'admin'
-                    ? 'bg-slate-900 text-white'
-                    : 'bg-blue-100 text-blue-700'
-                }`}
+          <div className="mt-4 space-y-2.5">
+            {demoAccounts.map((acc) => (
+              <button
+                key={acc.id}
+                type="button"
+                disabled={submitting}
+                onClick={() => quickDemoSignIn(acc)}
+                className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 p-3 text-left transition hover:border-blue-500 hover:bg-blue-50/50"
               >
-                {acc.role === 'admin' ? 'ADMIN' : `${acc.eloRating} ELO`}
-              </span>
-            </button>
-          ))}
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className="flex h-8 w-8 items-center justify-center rounded-full text-xs font-black text-white"
+                    style={{ backgroundColor: acc.avatarColor }}
+                  >
+                    {acc.displayName[0]}
+                  </span>
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">{acc.displayName}</div>
+                    <div className="text-[11px] text-slate-500">@{acc.username}</div>
+                  </div>
+                </div>
+                <span
+                  className={`rounded-md px-2 py-1 text-[11px] font-bold ${
+                    acc.role === 'admin'
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-blue-100 text-blue-700'
+                  }`}
+                >
+                  {acc.role === 'admin' ? 'ADMIN' : `${acc.eloRating} ELO`}
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
