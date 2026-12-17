@@ -4,6 +4,7 @@ import { Loader2 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import Navbar from './components/Navbar.jsx';
 import BottomNav from './components/BottomNav.jsx';
+import IntroSplash from './components/IntroSplash.jsx';
 import ArenaHomePage from './pages/ArenaHomePage.jsx';
 import FreeFirePage from './pages/FreeFirePage.jsx';
 import BgmiPage from './pages/BgmiPage.jsx';
@@ -56,6 +57,7 @@ export default function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
+        <IntroSplash />
         <div className="relative min-h-screen overflow-x-hidden text-slate-900">
           {/* Liquid Ambient Background Orbs */}
           <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
