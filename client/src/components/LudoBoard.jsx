@@ -208,9 +208,13 @@ export default function LudoBoard({
   const prevTokensRef = useRef(new Map());
   const timersRef = useRef([]);
 
-  function clearAnimTimers() {
+  function clearAnimTimers(resetState = true) {
     for (const id of timersRef.current) clearTimeout(id);
     timersRef.current = [];
+    if (resetState) {
+      setAnimProgressMap({});
+      setHoppingKey(null);
+    }
   }
 
   // Cell-by-cell forward stepping + capture/home effects on token updates
@@ -223,17 +227,28 @@ export default function LudoBoard({
     }
 
     if (prevMatchIdRef.current !== match.id || prevTokensRef.current.size === 0) {
-      clearAnimTimers();
+      clearAnimTimers(true);
       prevMatchIdRef.current = match.id;
       prevTokensRef.current = new Map(
         match.tokens.map((t) => [`${t.userId}-${t.tokenIndex}`, { ...t }])
       );
-      setAnimProgressMap({});
-      setHoppingKey(null);
       return undefined;
     }
 
-    clearAnimTimers();
+    // Only touch running animations if at least one token progress actually changed
+    let anyTokenChanged = false;
+    for (const [key, nextTok] of currentMap.entries()) {
+      const prevTok = prevTokensRef.current.get(key);
+      if (prevTok && prevTok.progress !== nextTok.progress) {
+        anyTokenChanged = true;
+        break;
+      }
+    }
+    if (!anyTokenChanged) {
+      return undefined;
+    }
+
+    clearAnimTimers(true);
 
     // Detect forward movements and captures
     for (const [key, nextTok] of currentMap.entries()) {
@@ -326,9 +341,9 @@ export default function LudoBoard({
     );
 
     return undefined;
-  }, [match?.id, match?.stateVersion, match?.tokens]);
+  }, [match?.id, match?.stateVersion]);
 
-  useEffect(() => clearAnimTimers, []);
+  useEffect(() => () => clearAnimTimers(false), []);
 
   const legalTokenIndices = useMemo(() => {
     if (
@@ -390,7 +405,7 @@ export default function LudoBoard({
   return (
     <div
       style={{ borderColor: '#4A3528' }}
-      className="relative mx-auto aspect-square w-full max-w-[540px] select-none overflow-hidden rounded-xl border-[3px] bg-white shadow-[0_12px_40px_rgba(0,0,0,0.6)]"
+      className="relative mx-auto aspect-square w-full max-w-[min(540px,94vw,60dvh)] select-none overflow-hidden rounded-xl border-[3px] bg-white shadow-[0_12px_40px_rgba(0,0,0,0.6)] lg:max-w-[540px]"
     >
       {/* 15x15 Classic Ludo Grid */}
       <div

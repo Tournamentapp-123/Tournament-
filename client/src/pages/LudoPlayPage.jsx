@@ -56,11 +56,23 @@ export default function LudoPlayPage() {
     prevTurnKeyRef.current = '';
     prevStatusRef.current = '';
 
+    function mergeServerMatch(nextMatch) {
+      if (!nextMatch || nextMatch.id !== matchId) return;
+      setMatch((prev) => {
+        if (!prev || prev.id !== nextMatch.id) return nextMatch;
+        if (nextMatch.stateVersion > prev.stateVersion) return nextMatch;
+        const prevConn = prev.players?.map((p) => `${p.userId}:${p.connected}:${p.forfeited}`).join(',');
+        const nextConn = nextMatch.players?.map((p) => `${p.userId}:${p.connected}:${p.forfeited}`).join(',');
+        if (nextConn !== prevConn && nextMatch.stateVersion === prev.stateVersion) return nextMatch;
+        return prev;
+      });
+    }
+
     let active = true;
     async function load() {
       try {
         const res = await apiRequest(`/api/ludo/matches/${matchId}`);
-        if (active && res.match) setMatch(res.match);
+        if (active && res.match) mergeServerMatch(res.match);
       } catch (err) {
         if (active) setError(err.message);
       } finally {
@@ -72,14 +84,12 @@ export default function LudoPlayPage() {
     const channel = `match:${matchId}`;
     const unsubCh = arenaSocket.subscribe(channel);
     const unsubSnap = arenaSocket.on('match_snapshot', (data) => {
-      if (data?.id === matchId) setMatch(data);
+      mergeServerMatch(data);
     });
     const unsubUpd = arenaSocket.on('match_update', (data) => {
-      if (data?.id === matchId) {
-        setMatch(data);
-        if (data.status === 'finished') {
-          refreshUser().catch(() => {});
-        }
+      mergeServerMatch(data);
+      if (data?.id === matchId && data.status === 'finished') {
+        refreshUser().catch(() => {});
       }
     });
 
@@ -100,7 +110,7 @@ export default function LudoPlayPage() {
         .then((res) => {
           if (res?.match) {
             setMatch((prev) =>
-              !prev || res.match.stateVersion >= prev.stateVersion ? res.match : prev
+              !prev || res.match.stateVersion > prev.stateVersion ? res.match : prev
             );
           }
         })
