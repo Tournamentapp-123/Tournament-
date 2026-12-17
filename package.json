@@ -10,8 +10,8 @@
     "dev": "node scripts/dev.js",
     "dev:server": "node server/index.js",
     "dev:client": "pnpm --dir client dev",
-    "build": "pnpm --dir client build",
-    "build:render": "pnpm install --prod=false && pnpm --dir client install --prod=false && pnpm build",
+    "build": "pnpm --dir client install --prod=false && pnpm --dir client build",
+    "build:render": "pnpm install --prod=false && pnpm --dir client install --prod=false && pnpm --dir client build",
     "start": "NODE_ENV=production node server/index.js",
     "test": "node --test server/tests/ludoEngine.test.js server/tests/multiplayerE2E.test.js"
   },
