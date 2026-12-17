@@ -386,6 +386,16 @@ export function createArenaServer({ dataFilePath, enableTimer = true } = {}) {
     res.json(ludoService.getMatchmakingStatus(req.user));
   });
 
+  // --- PLAY VS COMPUTER (CPU AI) ---
+  app.post('/api/ludo/computer', requireAuth, (req, res) => {
+    try {
+      const match = ludoService.startComputerMatch(req.user, req.body || {});
+      res.status(201).json({ match });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
   // --- LIVE MATCHES ---
   app.get('/api/ludo/matches/:matchId', requireAuth, (req, res) => {
     const match = ludoService.getMatch(req.params.matchId);
@@ -395,20 +405,25 @@ export function createArenaServer({ dataFilePath, enableTimer = true } = {}) {
 
   app.post('/api/ludo/matches/:matchId/roll', requireAuth, (req, res) => {
     try {
-      const result = ludoService.rollDice(req.user.id, req.params.matchId);
+      const expectedVersion = req.body?.expectedVersion;
+      const result = ludoService.rollDice(req.user.id, req.params.matchId, { expectedVersion });
       res.json(result);
     } catch (err) {
-      res.status(400).json({ error: err.message });
+      const status = err.message?.includes('Duplicate') ? 409 : 400;
+      res.status(status).json({ error: err.message });
     }
   });
 
   app.post('/api/ludo/matches/:matchId/move', requireAuth, (req, res) => {
     try {
-      const { tokenIndex } = req.body || {};
-      const result = ludoService.moveToken(req.user.id, req.params.matchId, tokenIndex);
+      const { tokenIndex, expectedVersion } = req.body || {};
+      const result = ludoService.moveToken(req.user.id, req.params.matchId, tokenIndex, {
+        expectedVersion,
+      });
       res.json(result);
     } catch (err) {
-      res.status(400).json({ error: err.message });
+      const status = err.message?.includes('Duplicate') ? 409 : 400;
+      res.status(status).json({ error: err.message });
     }
   });
 
@@ -657,6 +672,7 @@ export function createArenaServer({ dataFilePath, enableTimer = true } = {}) {
   }
 
   let timerHandle = null;
+  let botTimerHandle = null;
   if (enableTimer) {
     timerHandle = setInterval(() => {
       try {
@@ -665,10 +681,18 @@ export function createArenaServer({ dataFilePath, enableTimer = true } = {}) {
         // Keep loop resilient
       }
     }, 1000);
+    botTimerHandle = setInterval(() => {
+      try {
+        ludoService.processBotTurns();
+      } catch {
+        // Keep loop resilient
+      }
+    }, 650);
   }
 
   async function close() {
     if (timerHandle) clearInterval(timerHandle);
+    if (botTimerHandle) clearInterval(botTimerHandle);
     for (const ws of wss.clients) {
       ws.terminate();
     }

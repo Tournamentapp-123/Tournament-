@@ -282,6 +282,7 @@ export default function LudoRoomsPage() {
                 className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
               >
                 <option value="2p">2 Players (1v1)</option>
+                <option value="3p">3 Players</option>
                 <option value="4p">4 Players</option>
               </select>
             </div>

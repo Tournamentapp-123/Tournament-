@@ -266,6 +266,66 @@ test('Two separate player accounts: rooms, live WS gameplay, reconnection, match
       ['red', 'blue', 'yellow', 'green']
     );
 
+    // Verify duplicate/stale stateVersion roll is blocked with 409
+    const staleVersion = q4_4.data.match.stateVersion;
+    const validRoll = await api(baseUrl, `/api/ludo/matches/${q4_4.data.match.id}/roll`, {
+      method: 'POST',
+      token: t1,
+      body: { expectedVersion: staleVersion },
+    });
+    assert.equal(validRoll.status, 200);
+    const dupRoll = await api(baseUrl, `/api/ludo/matches/${q4_4.data.match.id}/roll`, {
+      method: 'POST',
+      token: t1,
+      body: { expectedVersion: staleVersion },
+    });
+    assert.equal(dupRoll.status, 409);
+
+    // 7b. Test 3-Player Mode + Play vs Computer (CPU Bot Server Authoritative Turn)
+    const cpuRes = await api(baseUrl, '/api/ludo/computer', {
+      method: 'POST',
+      token: t1,
+      body: { mode: '3p', rules: { threeSixesForfeit: true, bonusTurnOnCapture: true } },
+    });
+    assert.equal(cpuRes.status, 201);
+    assert.equal(cpuRes.data.match.mode, '3p');
+    assert.equal(cpuRes.data.match.matchType, 'computer');
+    assert.equal(cpuRes.data.match.players.length, 3);
+    assert.deepEqual(
+      cpuRes.data.match.players.map((p) => p.color),
+      ['red', 'blue', 'yellow']
+    );
+    assert.equal(cpuRes.data.match.players[1].isBot, true);
+    assert.equal(cpuRes.data.match.players[2].isBot, true);
+
+    // Human rolls and completes move if legal (or advances to Bot 1); then run server bot ticks until turn rotates
+    let cpuMatch = cpuRes.data.match;
+    for (let k = 0; k < 5 && cpuMatch.currentTurnUserId === u1.id; k += 1) {
+      const r = await api(baseUrl, `/api/ludo/matches/${cpuMatch.id}/roll`, {
+        method: 'POST',
+        token: t1,
+        body: { expectedVersion: cpuMatch.stateVersion },
+      });
+      cpuMatch = r.data.match;
+      if (cpuMatch.turnPhase === 'move' && cpuMatch.legalMoves.length > 0) {
+        const mv = await api(baseUrl, `/api/ludo/matches/${cpuMatch.id}/move`, {
+          method: 'POST',
+          token: t1,
+          body: {
+            tokenIndex: cpuMatch.legalMoves[0].tokenIndex,
+            expectedVersion: cpuMatch.stateVersion,
+          },
+        });
+        cpuMatch = mv.data.match;
+      }
+    }
+    if (cpuMatch.currentTurnUserId !== u1.id) {
+      arena.ludoService.processBotTurns(true);
+      arena.ludoService.processBotTurns(true);
+      const afterBot = await api(baseUrl, `/api/ludo/matches/${cpuMatch.id}`, { token: t1 });
+      assert.ok(afterBot.data.match.stateVersion > cpuMatch.stateVersion);
+    }
+
     // 8. Verify Arena Dashboard, Daily Bonus Coins, Leaderboard & Profile Rename
     const dashRes = await api(baseUrl, '/api/arena/dashboard', { token: t1 });
     assert.equal(dashRes.status, 200);

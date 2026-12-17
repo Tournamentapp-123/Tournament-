@@ -10,10 +10,14 @@ import {
   Loader2,
   Play,
   XCircle,
+  Bot,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { arenaSocket } from '../lib/ws.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import { DEFAULT_LUDO_RULES } from '@shared/ludoEngine.ts';
+import { ludoAudio } from '../lib/ludoAudio.js';
 
 export default function LudoHubPage() {
   const { user, refreshUser } = useAuth();
@@ -21,6 +25,10 @@ export default function LudoHubPage() {
 
   const [overview, setOverview] = useState(null);
   const [searchingMode, setSearchingMode] = useState(null);
+  const [cpuMode, setCpuMode] = useState('2p');
+  const [cpuBusy, setCpuBusy] = useState(false);
+  const [showRules, setShowRules] = useState(false);
+  const [rules, setRules] = useState(() => ({ ...DEFAULT_LUDO_RULES }));
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
 
@@ -72,11 +80,31 @@ export default function LudoHubPage() {
   }
 
   async function handleCancelQueue() {
+    ludoAudio.playClick();
     try {
       await apiRequest('/api/ludo/matchmaking/leave', { method: 'POST' });
       setSearchingMode(null);
     } catch (err) {
       setError(err.message);
+    }
+  }
+
+  async function handleStartComputer() {
+    ludoAudio.playClick();
+    setError('');
+    setCpuBusy(true);
+    try {
+      const res = await apiRequest('/api/ludo/computer', {
+        method: 'POST',
+        body: { mode: cpuMode, rules },
+      });
+      if (res.match?.id) {
+        navigate(`/games/ludo/play/${res.match.id}`);
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setCpuBusy(false);
     }
   }
 
@@ -167,28 +195,53 @@ export default function LudoHubPage() {
               </button>
             </div>
           ) : (
-            <div className="mt-5 grid gap-3 sm:grid-cols-2">
+            <div className="mt-5 grid gap-3 sm:grid-cols-3">
               <button
                 type="button"
                 onClick={() => handleQuickMatch('2p')}
-                className="group relative flex h-40 flex-col justify-between overflow-hidden rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-700 p-5 text-left text-white shadow-md shadow-blue-600/20 transition hover:brightness-105"
+                className="group relative flex h-40 flex-col justify-between overflow-hidden rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-700 p-4 text-left text-white shadow-md shadow-blue-600/20 transition hover:brightness-105"
               >
                 <img
                   src="/images/ludo-1v1.jpg"
                   alt="2-Player Ludo"
                   className="pointer-events-none absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                 />
-                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/15 to-transparent" />
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/20 to-transparent" />
                 <div className="relative z-10 flex w-full items-center justify-between">
-                  <span className="rounded-lg bg-black/50 px-2.5 py-1 text-[10px] font-black backdrop-blur-sm">
+                  <span className="rounded-lg bg-black/55 px-2 py-0.5 text-[10px] font-black backdrop-blur-sm">
                     1v1 DUEL
                   </span>
-                  <Zap className="h-5 w-5 text-amber-300" />
+                  <Zap className="h-4 w-4 text-amber-300" />
                 </div>
                 <div className="relative z-10">
-                  <div className="text-lg font-black">2-Player Quick Match</div>
-                  <div className="mt-0.5 text-xs text-blue-100">
-                    Head-to-head Ludo. Win +50 Free Arena Coins!
+                  <div className="text-base font-black">2-Player Online</div>
+                  <div className="mt-0.5 text-[11px] text-blue-100">
+                    Win +50 Coins &amp; ELO!
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleQuickMatch('3p')}
+                className="group relative flex h-40 flex-col justify-between overflow-hidden rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-700 p-4 text-left text-white shadow-md shadow-emerald-600/20 transition hover:brightness-105"
+              >
+                <img
+                  src="/images/ludo-rooms.jpg"
+                  alt="3-Player Ludo"
+                  className="pointer-events-none absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                />
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/20 to-transparent" />
+                <div className="relative z-10 flex w-full items-center justify-between">
+                  <span className="rounded-lg bg-black/55 px-2 py-0.5 text-[10px] font-black backdrop-blur-sm">
+                    3-PLAYER
+                  </span>
+                  <Zap className="h-4 w-4 text-amber-300" />
+                </div>
+                <div className="relative z-10">
+                  <div className="text-base font-black">3-Player Online</div>
+                  <div className="mt-0.5 text-[11px] text-emerald-100">
+                    3-corner tactical showdown!
                   </div>
                 </div>
               </button>
@@ -196,29 +249,124 @@ export default function LudoHubPage() {
               <button
                 type="button"
                 onClick={() => handleQuickMatch('4p')}
-                className="group relative flex h-40 flex-col justify-between overflow-hidden rounded-2xl bg-gradient-to-br from-violet-600 to-purple-700 p-5 text-left text-white shadow-md shadow-violet-600/20 transition hover:brightness-105"
+                className="group relative flex h-40 flex-col justify-between overflow-hidden rounded-2xl bg-gradient-to-br from-violet-600 to-purple-700 p-4 text-left text-white shadow-md shadow-violet-600/20 transition hover:brightness-105"
               >
                 <img
                   src="/images/ludo-hero.jpg"
                   alt="4-Player Ludo"
                   className="pointer-events-none absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                 />
-                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/15 to-transparent" />
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/20 to-transparent" />
                 <div className="relative z-10 flex w-full items-center justify-between">
-                  <span className="rounded-lg bg-black/50 px-2.5 py-1 text-[10px] font-black backdrop-blur-sm">
+                  <span className="rounded-lg bg-black/55 px-2 py-0.5 text-[10px] font-black backdrop-blur-sm">
                     4-PLAYER
                   </span>
-                  <Zap className="h-5 w-5 text-amber-300" />
+                  <Zap className="h-4 w-4 text-amber-300" />
                 </div>
                 <div className="relative z-10">
-                  <div className="text-lg font-black">4-Player Quick Match</div>
-                  <div className="mt-0.5 text-xs text-purple-100">
-                    4-color arena battle with captures &amp; safe stars!
+                  <div className="text-base font-black">4-Player Online</div>
+                  <div className="mt-0.5 text-[11px] text-purple-100">
+                    Classic 4-color arena battle!
                   </div>
                 </div>
               </button>
             </div>
           )}
+
+          {/* Play vs Computer (Smart CPU Bot Mode + Custom Rules) */}
+          <div className="mt-4 rounded-2xl border border-slate-200 bg-gradient-to-r from-slate-900 to-slate-800 p-4 text-white">
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-400 text-slate-950">
+                  <Bot className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="text-sm font-black">Play vs Computer (CPU)</div>
+                  <div className="text-[11px] text-slate-300">
+                    Instant smart AI opponents &bull; 2P, 3P or 4P with custom rules
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {['2p', '3p', '4p'].map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => {
+                      ludoAudio.playClick();
+                      setCpuMode(m);
+                    }}
+                    className={`rounded-lg px-2.5 py-1.5 text-xs font-black uppercase transition ${
+                      cpuMode === m
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-slate-700 text-slate-200 hover:bg-slate-600'
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setShowRules((s) => !s)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-600 bg-slate-800 px-2.5 py-1.5 text-xs font-bold text-slate-200 hover:bg-slate-700"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  Rules
+                </button>
+                <button
+                  type="button"
+                  disabled={cpuBusy}
+                  onClick={handleStartComputer}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-1.5 text-xs font-black text-slate-950 shadow transition hover:bg-emerald-400 disabled:opacity-50"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  {cpuBusy ? 'Starting...' : 'Start vs CPU'}
+                </button>
+              </div>
+            </div>
+
+            {showRules && (
+              <div className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-700 pt-3 text-xs sm:grid-cols-3">
+                {[
+                  { key: 'threeSixesForfeit', label: 'Three 6s Forfeit' },
+                  { key: 'bonusTurnOnSix', label: 'Bonus Turn on 6' },
+                  { key: 'bonusTurnOnCapture', label: 'Bonus on Capture' },
+                  { key: 'safeSquaresEnabled', label: 'Safe Star Squares' },
+                  { key: 'exactHomeRequired', label: 'Exact Home Roll' },
+                ].map((opt) => (
+                  <label
+                    key={opt.key}
+                    className="flex cursor-pointer items-center gap-2 rounded-lg bg-slate-950/60 px-2.5 py-1.5"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={Boolean(rules[opt.key])}
+                      onChange={(e) =>
+                        setRules((prev) => ({ ...prev, [opt.key]: e.target.checked }))
+                      }
+                      className="accent-amber-400"
+                    />
+                    <span className="text-[11px] font-semibold text-slate-200">{opt.label}</span>
+                  </label>
+                ))}
+                <label className="flex items-center justify-between gap-2 rounded-lg bg-slate-950/60 px-2.5 py-1.5">
+                  <span className="text-[11px] font-semibold text-slate-200">Timer</span>
+                  <select
+                    value={rules.turnDurationSec}
+                    onChange={(e) =>
+                      setRules((prev) => ({ ...prev, turnDurationSec: Number(e.target.value) }))
+                    }
+                    className="rounded bg-slate-800 px-1.5 py-0.5 text-[11px] font-bold text-white"
+                  >
+                    <option value={20}>20s</option>
+                    <option value={35}>35s</option>
+                    <option value={60}>60s</option>
+                  </select>
+                </label>
+              </div>
+            )}
+          </div>
 
           <div className="mt-4 grid gap-3 sm:grid-cols-3">
             <Link

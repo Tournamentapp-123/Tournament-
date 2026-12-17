@@ -4,8 +4,11 @@ import {
   createInitialTokens,
   getGlobalTrackIndex,
   getLegalMoves,
+  getTokenCoordinates,
+  getTokenStepProgressPath,
   applyDiceRoll,
   applyTokenMove,
+  pickBestBotMove,
   SAFE_TRACK_INDICES,
 } from '../../shared/ludoEngine.ts';
 
@@ -120,4 +123,42 @@ test('exact roll required for home (56) and winner detected when all 4 tokens ho
   assert.equal(winMove.state.winnerId, 'u1');
   assert.equal(winMove.state.standings[0].userId, 'u1');
   assert.equal(winMove.state.standings[0].placement, 1);
+});
+
+test('cell-by-cell route coordinates, configurable rules, 3p colors & smart CPU AI', () => {
+  // Cell-by-cell stepping path & route coordinates accuracy (Red TL start [6,1] -> [6,5] -> home)
+  assert.deepEqual(getTokenStepProgressPath(-1, 0), [0]);
+  assert.deepEqual(getTokenStepProgressPath(10, 14), [11, 12, 13, 14]);
+  assert.deepEqual(getTokenCoordinates('red', 0, 0), [6, 1]);
+  assert.deepEqual(getTokenCoordinates('blue', 0, 0), [1, 8]);
+  assert.deepEqual(getTokenCoordinates('yellow', 0, 0), [8, 13]);
+  assert.deepEqual(getTokenCoordinates('green', 0, 0), [13, 6]);
+
+  // Configurable rules: disable threeSixesForfeit & bonusTurnOnSix
+  const custom = makeMatch('2p');
+  custom.rules = {
+    threeSixesForfeit: false,
+    bonusTurnOnSix: false,
+    bonusTurnOnCapture: true,
+    bonusTurnOnHome: true,
+    safeSquaresEnabled: true,
+    exactHomeRequired: true,
+    turnDurationSec: 35,
+  };
+  let s = applyDiceRoll(custom, 'u1', 6).state;
+  const mv = applyTokenMove(s, 'u1', 0);
+  assert.equal(mv.bonusTurn, false);
+  assert.equal(mv.state.currentTurnUserId, 'u2');
+
+  // Smart bot prefers capturing opponent over ordinary step
+  const aiMatch = makeMatch('2p');
+  aiMatch.tokens.find((t) => t.userId === 'u1' && t.tokenIndex === 0).progress = 10;
+  aiMatch.tokens.find((t) => t.userId === 'u1' && t.tokenIndex === 1).progress = 23; // +5 -> global 28 captures Yellow at 2
+  aiMatch.tokens.find((t) => t.userId === 'u2' && t.tokenIndex === 0).progress = 2;
+  const best = pickBestBotMove(aiMatch.tokens, 'red', 5);
+  assert.equal(best.tokenIndex, 1);
+
+  // Invalid turn / move assertions
+  assert.throws(() => applyDiceRoll(custom, 'u2', 4), /Not your turn/);
+  assert.throws(() => applyTokenMove(custom, 'u1', 0), /Roll the dice before moving/);
 });

@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import {
   MODE_COLORS,
+  normalizeLudoRules,
+  pickBestBotMove,
   createInitialTokens,
   getLegalMoves,
   applyDiceRoll,
@@ -10,6 +12,12 @@ import {
 } from '../shared/ludoEngine.ts';
 
 const TURN_DURATION_MS = 35000;
+const BOT_ACTION_DELAY_MS = 750;
+const BOT_PROFILES = [
+  { username: 'cpu_blaster', displayName: 'Titan Bot (CPU)', avatarColor: '#FFB000' },
+  { username: 'cpu_striker', displayName: 'Nova Bot (CPU)', avatarColor: '#008CFF' },
+  { username: 'cpu_shadow', displayName: 'Viper Bot (CPU)', avatarColor: '#13C600' },
+];
 
 function generateId(prefix) {
   return `${prefix}_${crypto.randomBytes(8).toString('hex')}`;
@@ -42,17 +50,23 @@ export function createLudoService(store, broadcaster) {
     };
   }
 
+  function getTurnDurationMs(match) {
+    const sec = Number(match?.rules?.turnDurationSec);
+    return Number.isFinite(sec) && sec >= 15 && sec <= 90 ? sec * 1000 : TURN_DURATION_MS;
+  }
+
   function getMatchLegalMovesForCurrent(match) {
     if (match.status !== 'active' || match.turnPhase !== 'move') return [];
     const current = match.players.find((p) => p.userId === match.currentTurnUserId);
     if (!current) return [];
-    return getLegalMoves(match.tokens, current.color, match.lastDiceValue);
+    return getLegalMoves(match.tokens, current.color, match.lastDiceValue, match.rules);
   }
 
   function enrichMatch(match) {
     if (!match) return null;
     return {
       ...match,
+      rules: normalizeLudoRules(match.rules),
       legalMoves: getMatchLegalMovesForCurrent(match),
       serverTime: new Date().toISOString(),
     };
@@ -62,11 +76,13 @@ export function createLudoService(store, broadcaster) {
     playersInfo,
     mode,
     matchType,
+    rules = null,
     roomId = null,
     tournamentId = null,
     tournamentMatchId = null,
   }) {
     const db = store.getState();
+    const normalizedRules = normalizeLudoRules(rules);
     const colors =
       mode === '4p' && playersInfo.length === 2
         ? ['red', 'yellow']
@@ -80,6 +96,7 @@ export function createLudoService(store, broadcaster) {
       eloRating: u.eloRating,
       seatIndex: idx,
       color: colors[idx],
+      isBot: Boolean(u.isBot),
       connected: true,
       forfeited: false,
       missedTurns: 0,
@@ -95,6 +112,7 @@ export function createLudoService(store, broadcaster) {
       tournamentMatchId,
       mode,
       matchType,
+      rules: normalizedRules,
       status: 'active',
       players,
       tokens,
@@ -104,7 +122,8 @@ export function createLudoService(store, broadcaster) {
       consecutiveSixes: 0,
       lastDiceValue: null,
       lastEvent: 'match_started',
-      turnDeadlineAt: new Date(now.getTime() + TURN_DURATION_MS).toISOString(),
+      turnDeadlineAt: new Date(now.getTime() + normalizedRules.turnDurationSec * 1000).toISOString(),
+      botNextActionAt: players[0].isBot ? now.getTime() + BOT_ACTION_DELAY_MS : null,
       winnerId: null,
       standings: null,
       stateVersion: 1,
@@ -127,6 +146,30 @@ export function createLudoService(store, broadcaster) {
     return match;
   }
 
+  function startComputerMatch(user, { mode = '2p', rules = null } = {}) {
+    if (!['2p', '3p', '4p'].includes(mode)) throw new Error('Invalid mode');
+    const botCount = mode === '4p' ? 3 : mode === '3p' ? 2 : 1;
+    const bots = Array.from({ length: botCount }).map((_, idx) => {
+      const profile = BOT_PROFILES[idx % BOT_PROFILES.length];
+      return {
+        id: `bot_${crypto.randomBytes(4).toString('hex')}`,
+        username: `${profile.username}_${idx + 1}`,
+        displayName: profile.displayName,
+        avatarColor: profile.avatarColor,
+        eloRating: 1000,
+        isBot: true,
+      };
+    });
+
+    const match = createMatchFromPlayers({
+      playersInfo: [user, ...bots],
+      mode,
+      matchType: 'computer',
+      rules,
+    });
+    return enrichMatch(match);
+  }
+
   function recordMatchResult(match) {
     const db = store.getState();
     if (match.resultRecorded) return;
@@ -134,51 +177,55 @@ export function createLudoService(store, broadcaster) {
 
     const winnerId = match.winnerId;
     const now = new Date().toISOString();
+    const isPracticeComputer = match.matchType === 'computer';
 
-    for (const p of match.players) {
-      if (!db.stats[p.userId]) {
-        db.stats[p.userId] = {
-          userId: p.userId,
-          matchesPlayed: 0,
-          wins: 0,
-          losses: 0,
-          tokensCaptured: 0,
-          tokensHomed: 0,
-          sixesRolled: 0,
-          eloRating: 1000,
-          winStreak: 0,
-          bestStreak: 0,
-          updatedAt: now,
-        };
-      }
-      const st = db.stats[p.userId];
-      const userObj = db.users.find((u) => u.id === p.userId);
-      st.matchesPlayed += 1;
-      if (p.userId === winnerId) {
-        st.wins += 1;
-        st.winStreak += 1;
-        st.bestStreak = Math.max(st.bestStreak, st.winStreak);
-        st.eloRating += 25;
-        if (userObj) {
-          userObj.eloRating = st.eloRating;
-          userObj.arenaCoins = (userObj.arenaCoins ?? 200) + 50;
+    if (!isPracticeComputer) {
+      for (const p of match.players) {
+        if (p.isBot) continue;
+        if (!db.stats[p.userId]) {
+          db.stats[p.userId] = {
+            userId: p.userId,
+            matchesPlayed: 0,
+            wins: 0,
+            losses: 0,
+            tokensCaptured: 0,
+            tokensHomed: 0,
+            sixesRolled: 0,
+            eloRating: 1000,
+            winStreak: 0,
+            bestStreak: 0,
+            updatedAt: now,
+          };
         }
-        if (!db.coinTransactions) db.coinTransactions = [];
-        db.coinTransactions.unshift({
-          id: generateId('coin'),
-          userId: p.userId,
-          title: `Ludo ${match.mode.toUpperCase()} Victory Reward`,
-          amount: 50,
-          type: 'match_win',
-          createdAt: now,
-        });
-      } else {
-        st.losses += 1;
-        st.winStreak = 0;
-        st.eloRating = Math.max(500, st.eloRating - 15);
-        if (userObj) userObj.eloRating = st.eloRating;
+        const st = db.stats[p.userId];
+        const userObj = db.users.find((u) => u.id === p.userId);
+        st.matchesPlayed += 1;
+        if (p.userId === winnerId) {
+          st.wins += 1;
+          st.winStreak += 1;
+          st.bestStreak = Math.max(st.bestStreak, st.winStreak);
+          st.eloRating += 25;
+          if (userObj) {
+            userObj.eloRating = st.eloRating;
+            userObj.arenaCoins = (userObj.arenaCoins ?? 200) + 50;
+          }
+          if (!db.coinTransactions) db.coinTransactions = [];
+          db.coinTransactions.unshift({
+            id: generateId('coin'),
+            userId: p.userId,
+            title: `Ludo ${match.mode.toUpperCase()} Victory Reward`,
+            amount: 50,
+            type: 'match_win',
+            createdAt: now,
+          });
+        } else {
+          st.losses += 1;
+          st.winStreak = 0;
+          st.eloRating = Math.max(500, st.eloRating - 15);
+          if (userObj) userObj.eloRating = st.eloRating;
+        }
+        st.updatedAt = now;
       }
-      st.updatedAt = now;
     }
 
     const winnerPlayer = match.players.find((p) => p.userId === winnerId);
@@ -195,6 +242,7 @@ export function createLudoService(store, broadcaster) {
         username: p.username,
         displayName: p.displayName,
         color: p.color,
+        isBot: Boolean(p.isBot),
       })),
       standings: match.standings,
       totalTurns: match.turnNumber,
@@ -276,8 +324,8 @@ export function createLudoService(store, broadcaster) {
     return db.rooms.filter((r) => r.status === 'waiting' || r.status === 'playing').slice(0, 50);
   }
 
-  function createRoom(user, { title, mode = '2p', visibility = 'private' }) {
-    if (!['2p', '4p'].includes(mode)) throw new Error('Invalid mode');
+  function createRoom(user, { title, mode = '2p', visibility = 'private', rules = null }) {
+    if (!['2p', '3p', '4p'].includes(mode)) throw new Error('Invalid mode');
     if (!['private', 'public'].includes(visibility)) throw new Error('Invalid visibility');
 
     const db = store.getState();
@@ -294,8 +342,9 @@ export function createLudoService(store, broadcaster) {
       hostId: user.id,
       mode,
       visibility,
+      rules: normalizeLudoRules(rules),
       status: 'waiting',
-      maxPlayers: mode === '4p' ? 4 : 2,
+      maxPlayers: mode === '4p' ? 4 : mode === '3p' ? 3 : 2,
       matchId: null,
       players: [
         {
@@ -424,6 +473,7 @@ export function createLudoService(store, broadcaster) {
       playersInfo,
       mode: room.mode,
       matchType: 'room',
+      rules: room.rules,
       roomId: room.id,
     });
 
@@ -447,13 +497,13 @@ export function createLudoService(store, broadcaster) {
 
   // --- ONLINE MATCHMAKING ---
   function joinMatchmaking(user, mode = '2p') {
-    if (!['2p', '4p'].includes(mode)) throw new Error('Invalid mode');
+    if (!['2p', '3p', '4p'].includes(mode)) throw new Error('Invalid mode');
     const db = store.getState();
 
     // Clean any existing queue entry for this user
     db.matchmakingQueue = db.matchmakingQueue.filter((q) => q.userId !== user.id);
 
-    const needed = mode === '4p' ? 4 : 2;
+    const needed = mode === '4p' ? 4 : mode === '3p' ? 3 : 2;
     const waitingSameMode = db.matchmakingQueue.filter((q) => q.mode === mode);
 
     if (waitingSameMode.length >= needed - 1) {
@@ -517,6 +567,7 @@ export function createLudoService(store, broadcaster) {
       entry,
       counts: {
         '2p': db.matchmakingQueue.filter((q) => q.mode === '2p').length,
+        '3p': db.matchmakingQueue.filter((q) => q.mode === '3p').length,
         '4p': db.matchmakingQueue.filter((q) => q.mode === '4p').length,
       },
     };
@@ -541,12 +592,29 @@ export function createLudoService(store, broadcaster) {
       .map(enrichMatch);
   }
 
-  function rollDice(userId, matchId) {
+  function scheduleNextBotIfNeeded(match) {
+    if (match.status !== 'active') {
+      match.botNextActionAt = null;
+      return;
+    }
+    const nextPlayer = match.players.find((p) => p.userId === match.currentTurnUserId);
+    match.botNextActionAt = nextPlayer?.isBot ? Date.now() + BOT_ACTION_DELAY_MS : null;
+  }
+
+  function rollDice(userId, matchId, opts = {}) {
     const db = store.getState();
     const idx = db.matches.findIndex((m) => m.id === matchId);
     if (idx === -1) throw new Error('Match not found');
 
     const current = db.matches[idx];
+    if (
+      opts?.expectedVersion !== undefined &&
+      opts.expectedVersion !== null &&
+      Number(opts.expectedVersion) !== current.stateVersion
+    ) {
+      throw new Error('Duplicate or stale request ignored');
+    }
+
     // Cryptographically secure dice roll 1..6
     const diceValue = crypto.randomInt(1, 7);
 
@@ -554,10 +622,11 @@ export function createLudoService(store, broadcaster) {
     const updated = {
       ...result.state,
       lastEvent: result.event,
-      turnDeadlineAt: new Date(Date.now() + TURN_DURATION_MS).toISOString(),
+      turnDeadlineAt: new Date(Date.now() + getTurnDurationMs(current)).toISOString(),
       moves: [...current.moves],
       resultRecorded: current.resultRecorded,
     };
+    scheduleNextBotIfNeeded(updated);
 
     const player = updated.players.find((p) => p.userId === userId);
     if (player) {
@@ -565,7 +634,7 @@ export function createLudoService(store, broadcaster) {
       player.lastSeenAt = new Date().toISOString();
     }
 
-    if (diceValue === 6 && db.stats[userId]) {
+    if (diceValue === 6 && db.stats[userId] && !player?.isBot) {
       db.stats[userId].sixesRolled += 1;
     }
 
@@ -597,12 +666,20 @@ export function createLudoService(store, broadcaster) {
     return { diceValue, event: result.event, match: payload };
   }
 
-  function moveToken(userId, matchId, tokenIndex) {
+  function moveToken(userId, matchId, tokenIndex, opts = {}) {
     const db = store.getState();
     const idx = db.matches.findIndex((m) => m.id === matchId);
     if (idx === -1) throw new Error('Match not found');
 
     const current = db.matches[idx];
+    if (
+      opts?.expectedVersion !== undefined &&
+      opts.expectedVersion !== null &&
+      Number(opts.expectedVersion) !== current.stateVersion
+    ) {
+      throw new Error('Duplicate or stale move ignored');
+    }
+
     const result = applyTokenMove(current, userId, Number(tokenIndex));
     const updated = {
       ...result.state,
@@ -615,10 +692,11 @@ export function createLudoService(store, broadcaster) {
             : 'token_moved',
       turnDeadlineAt: result.matchFinished
         ? null
-        : new Date(Date.now() + TURN_DURATION_MS).toISOString(),
+        : new Date(Date.now() + getTurnDurationMs(current)).toISOString(),
       moves: [...current.moves],
       resultRecorded: current.resultRecorded,
     };
+    scheduleNextBotIfNeeded(updated);
 
     const player = updated.players.find((p) => p.userId === userId);
     if (player) {
@@ -626,7 +704,7 @@ export function createLudoService(store, broadcaster) {
       player.lastSeenAt = new Date().toISOString();
     }
 
-    if (db.stats[userId]) {
+    if (db.stats[userId] && !player?.isBot) {
       if (result.capturedTokens.length > 0) {
         db.stats[userId].tokensCaptured += result.capturedTokens.length;
       }
@@ -756,7 +834,12 @@ export function createLudoService(store, broadcaster) {
       }
 
       if (match.turnPhase === 'move') {
-        const legal = getLegalMoves(match.tokens, currentPlayer.color, match.lastDiceValue);
+        const legal = getLegalMoves(
+          match.tokens,
+          currentPlayer.color,
+          match.lastDiceValue,
+          match.rules
+        );
         if (legal.length > 0) {
           moveToken(currentPlayer.userId, match.id, legal[0].tokenIndex);
           continue;
@@ -770,7 +853,8 @@ export function createLudoService(store, broadcaster) {
       match.turnNumber += 1;
       match.lastEvent = 'timeout_skip';
       match.currentTurnUserId = getNextTurnUserId(match.players, currentPlayer.userId);
-      match.turnDeadlineAt = new Date(nowMs + TURN_DURATION_MS).toISOString();
+      match.turnDeadlineAt = new Date(nowMs + getTurnDurationMs(match)).toISOString();
+      scheduleNextBotIfNeeded(match);
       match.moves.push({
         id: generateId('mv'),
         turnNumber: match.turnNumber,
@@ -781,6 +865,31 @@ export function createLudoService(store, broadcaster) {
       });
       store.save();
       broadcaster.broadcastChannel(`match:${match.id}`, 'match_update', enrichMatch(match));
+    }
+  }
+
+  function processBotTurns(forceNow = false) {
+    const db = store.getState();
+    const nowMs = Date.now();
+    for (const match of db.matches) {
+      if (match.status !== 'active') continue;
+      const currentPlayer = match.players.find((p) => p.userId === match.currentTurnUserId);
+      if (!currentPlayer?.isBot) continue;
+      if (!forceNow && match.botNextActionAt && nowMs < match.botNextActionAt) continue;
+
+      if (match.turnPhase === 'roll') {
+        rollDice(currentPlayer.userId, match.id);
+      } else if (match.turnPhase === 'move') {
+        const bestMove = pickBestBotMove(
+          match.tokens,
+          currentPlayer.color,
+          match.lastDiceValue,
+          match.rules
+        );
+        if (bestMove) {
+          moveToken(currentPlayer.userId, match.id, bestMove.tokenIndex);
+        }
+      }
     }
   }
 
@@ -1102,6 +1211,7 @@ export function createLudoService(store, broadcaster) {
     toggleRoomReady,
     leaveRoom,
     startRoomMatch,
+    startComputerMatch,
     joinMatchmaking,
     leaveMatchmaking,
     getMatchmakingStatus,
@@ -1112,6 +1222,7 @@ export function createLudoService(store, broadcaster) {
     forfeitMatch,
     setPlayerPresence,
     processTurnTimeouts,
+    processBotTurns,
     listTournaments,
     getTournament,
     createTournament,

@@ -1,7 +1,40 @@
 export type LudoColor = 'red' | 'green' | 'yellow' | 'blue';
-export type LudoMode = '2p' | '4p';
+export type LudoMode = '2p' | '3p' | '4p';
 export type TurnPhase = 'roll' | 'move' | 'finished';
 export type MatchStatus = 'active' | 'finished' | 'abandoned';
+
+export interface LudoRulesConfig {
+  threeSixesForfeit: boolean;
+  bonusTurnOnSix: boolean;
+  bonusTurnOnCapture: boolean;
+  bonusTurnOnHome: boolean;
+  safeSquaresEnabled: boolean;
+  exactHomeRequired: boolean;
+  turnDurationSec: number;
+}
+
+export const DEFAULT_LUDO_RULES: LudoRulesConfig = {
+  threeSixesForfeit: true,
+  bonusTurnOnSix: true,
+  bonusTurnOnCapture: true,
+  bonusTurnOnHome: true,
+  safeSquaresEnabled: true,
+  exactHomeRequired: true,
+  turnDurationSec: 35,
+};
+
+export function normalizeLudoRules(rules?: Partial<LudoRulesConfig> | null): LudoRulesConfig {
+  const sec = Number(rules?.turnDurationSec);
+  return {
+    threeSixesForfeit: rules?.threeSixesForfeit ?? DEFAULT_LUDO_RULES.threeSixesForfeit,
+    bonusTurnOnSix: rules?.bonusTurnOnSix ?? DEFAULT_LUDO_RULES.bonusTurnOnSix,
+    bonusTurnOnCapture: rules?.bonusTurnOnCapture ?? DEFAULT_LUDO_RULES.bonusTurnOnCapture,
+    bonusTurnOnHome: rules?.bonusTurnOnHome ?? DEFAULT_LUDO_RULES.bonusTurnOnHome,
+    safeSquaresEnabled: rules?.safeSquaresEnabled ?? DEFAULT_LUDO_RULES.safeSquaresEnabled,
+    exactHomeRequired: rules?.exactHomeRequired ?? DEFAULT_LUDO_RULES.exactHomeRequired,
+    turnDurationSec: Number.isFinite(sec) && sec >= 15 && sec <= 90 ? Math.round(sec) : 35,
+  };
+}
 
 export interface LudoPlayer {
   userId: string;
@@ -11,6 +44,7 @@ export interface LudoPlayer {
   eloRating?: number;
   seatIndex: number;
   color: LudoColor;
+  isBot?: boolean;
   connected?: boolean;
   forfeited?: boolean;
   missedTurns?: number;
@@ -46,6 +80,7 @@ export interface StandingEntry {
   username: string;
   displayName: string;
   color: LudoColor;
+  isBot?: boolean;
   homedCount: number;
   totalProgress: number;
   forfeited: boolean;
@@ -57,6 +92,7 @@ export interface LudoMatchState {
   id: string;
   mode: LudoMode;
   status: MatchStatus;
+  rules?: LudoRulesConfig;
   players: LudoPlayer[];
   tokens: LudoToken[];
   currentTurnUserId: string | null;
@@ -74,6 +110,7 @@ export const COLORS: LudoColor[] = ['red', 'blue', 'yellow', 'green'];
 
 export const MODE_COLORS: Record<LudoMode, LudoColor[]> = {
   '2p': ['red', 'yellow'],
+  '3p': ['red', 'blue', 'yellow'],
   '4p': ['red', 'blue', 'yellow', 'green'],
 };
 
@@ -191,15 +228,31 @@ export function createInitialTokens(players: LudoPlayer[]): LudoToken[] {
   return tokens;
 }
 
+export function getTokenStepProgressPath(fromProgress: number, toProgress: number): number[] {
+  if (fromProgress < 0 && toProgress >= 0) {
+    const steps: number[] = [0];
+    for (let p = 1; p <= toProgress; p += 1) steps.push(p);
+    return steps;
+  }
+  if (toProgress > fromProgress) {
+    const steps: number[] = [];
+    for (let p = fromProgress + 1; p <= toProgress; p += 1) steps.push(p);
+    return steps;
+  }
+  return [toProgress];
+}
+
 export function getLegalMoves(
   tokens: LudoToken[],
   playerColor: LudoColor,
-  diceValue: number | null
+  diceValue: number | null,
+  rulesInput?: Partial<LudoRulesConfig> | null
 ): LegalMove[] {
   if (diceValue === null || !Number.isInteger(diceValue) || diceValue < 1 || diceValue > 6) {
     return [];
   }
 
+  const rules = normalizeLudoRules(rulesInput);
   const playerTokens = tokens.filter((t) => t.color === playerColor);
   const moves: LegalMove[] = [];
 
@@ -223,13 +276,15 @@ export function getLegalMoves(
       continue;
     }
 
-    const targetProgress = token.progress + diceValue;
-    if (targetProgress > 56) continue;
+    const rawTarget = token.progress + diceValue;
+    if (rules.exactHomeRequired && rawTarget > 56) continue;
+    const targetProgress = Math.min(56, rawTarget);
 
     const globalSquare = getGlobalTrackIndex(playerColor, targetProgress);
     const willCapture: CapturedTokenInfo[] = [];
+    const isProtected = rules.safeSquaresEnabled && globalSquare !== null && SAFE_TRACK_INDICES.has(globalSquare);
 
-    if (globalSquare !== null && !SAFE_TRACK_INDICES.has(globalSquare)) {
+    if (globalSquare !== null && !isProtected) {
       for (const other of tokens) {
         if (other.color === playerColor) continue;
         const otherGlobal = getGlobalTrackIndex(other.color, other.progress);
@@ -255,6 +310,50 @@ export function getLegalMoves(
   }
 
   return moves;
+}
+
+export function pickBestBotMove(
+  tokens: LudoToken[],
+  botColor: LudoColor,
+  diceValue: number | null,
+  rulesInput?: Partial<LudoRulesConfig> | null
+): LegalMove | null {
+  const legal = getLegalMoves(tokens, botColor, diceValue, rulesInput);
+  if (legal.length === 0) return null;
+  if (legal.length === 1) return legal[0];
+
+  const rules = normalizeLudoRules(rulesInput);
+  let best = legal[0];
+  let bestScore = -Infinity;
+
+  for (const move of legal) {
+    let score = move.toProgress;
+    if (move.willCapture.length > 0) score += 500 * move.willCapture.length;
+    if (move.willReachHome) score += 400;
+    if (move.isExitYard) score += 180;
+    if (
+      rules.safeSquaresEnabled &&
+      move.globalSquare !== null &&
+      SAFE_TRACK_INDICES.has(move.globalSquare)
+    ) {
+      score += 130;
+    }
+    if (move.toProgress >= 51 && move.toProgress < 56) score += 110;
+    const fromGlobal = getGlobalTrackIndex(botColor, move.fromProgress);
+    if (
+      rules.safeSquaresEnabled &&
+      fromGlobal !== null &&
+      SAFE_TRACK_INDICES.has(fromGlobal) &&
+      move.willCapture.length === 0
+    ) {
+      score -= 45;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      best = move;
+    }
+  }
+  return best;
 }
 
 export function getNextTurnUserId(
@@ -284,6 +383,7 @@ export function computeStandings(
       username: p.username,
       displayName: p.displayName,
       color: p.color,
+      isBot: Boolean(p.isBot),
       homedCount,
       totalProgress,
       forfeited: Boolean(p.forfeited),
@@ -301,6 +401,7 @@ export function computeStandings(
 export function cloneMatchState<T extends LudoMatchState>(match: T): T {
   return {
     ...match,
+    rules: match.rules ? normalizeLudoRules(match.rules) : undefined,
     players: match.players.map((p) => ({ ...p })),
     tokens: match.tokens.map((t) => ({ ...t })),
     standings: match.standings ? match.standings.map((s) => ({ ...s })) : null,
@@ -320,6 +421,7 @@ export function applyDiceRoll<T extends LudoMatchState>(
   }
 
   const next = cloneMatchState(match);
+  const rules = normalizeLudoRules(next.rules);
   const currentPlayer = next.players.find((p) => p.userId === userId);
   if (!currentPlayer) throw new Error('Player not in match');
 
@@ -328,7 +430,7 @@ export function applyDiceRoll<T extends LudoMatchState>(
 
   const newConsecutiveSixes = diceValue === 6 ? next.consecutiveSixes + 1 : 0;
 
-  if (newConsecutiveSixes >= 3) {
+  if (rules.threeSixesForfeit && newConsecutiveSixes >= 3) {
     next.consecutiveSixes = 0;
     next.turnPhase = 'roll';
     next.turnNumber += 1;
@@ -340,7 +442,7 @@ export function applyDiceRoll<T extends LudoMatchState>(
     };
   }
 
-  const legalMoves = getLegalMoves(next.tokens, currentPlayer.color, diceValue);
+  const legalMoves = getLegalMoves(next.tokens, currentPlayer.color, diceValue, rules);
 
   if (legalMoves.length === 0) {
     next.consecutiveSixes = 0;
@@ -379,10 +481,11 @@ export function applyTokenMove<T extends LudoMatchState>(
   if (match.turnPhase !== 'move') throw new Error('Roll the dice before moving a token');
 
   const next = cloneMatchState(match);
+  const rules = normalizeLudoRules(next.rules);
   const currentPlayer = next.players.find((p) => p.userId === userId);
   if (!currentPlayer) throw new Error('Player not in match');
 
-  const legalMoves = getLegalMoves(next.tokens, currentPlayer.color, next.lastDiceValue);
+  const legalMoves = getLegalMoves(next.tokens, currentPlayer.color, next.lastDiceValue, rules);
   const move = legalMoves.find((m) => m.tokenIndex === tokenIndex);
   if (!move) throw new Error('Illegal token move');
 
@@ -390,7 +493,9 @@ export function applyTokenMove<T extends LudoMatchState>(
   token.progress = move.toProgress;
 
   const capturedTokens: CapturedTokenInfo[] = [];
-  if (move.globalSquare !== null && !SAFE_TRACK_INDICES.has(move.globalSquare)) {
+  const isProtected =
+    rules.safeSquaresEnabled && move.globalSquare !== null && SAFE_TRACK_INDICES.has(move.globalSquare);
+  if (move.globalSquare !== null && !isProtected) {
     for (const other of next.tokens) {
       if (other.userId === userId) continue;
       const otherGlobal = getGlobalTrackIndex(other.color, other.progress);
@@ -428,7 +533,9 @@ export function applyTokenMove<T extends LudoMatchState>(
   }
 
   const bonusTurn =
-    next.lastDiceValue === 6 || capturedTokens.length > 0 || move.toProgress === 56;
+    (rules.bonusTurnOnSix && next.lastDiceValue === 6) ||
+    (rules.bonusTurnOnCapture && capturedTokens.length > 0) ||
+    (rules.bonusTurnOnHome && move.toProgress === 56);
 
   next.turnPhase = 'roll';
   next.turnNumber += 1;

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 
 const PIP_POSITIONS = {
   1: [4],
@@ -13,54 +13,76 @@ export default function Dice3D({
   value,
   rolling = false,
   canRoll = false,
-  accentColor = '#06B6D4',
+  accentColor = '#F59E0B',
   onRoll,
 }) {
-  const activePips = new Set(PIP_POSITIONS[value || 1] || [4]);
+  const [previewFace, setPreviewFace] = useState(value || 6);
+
+  useEffect(() => {
+    if (!rolling) {
+      setPreviewFace(value || 6);
+      return undefined;
+    }
+    const id = setInterval(() => {
+      setPreviewFace((prev) => ((prev + Math.floor(Math.random() * 5)) % 6) + 1);
+    }, 70);
+    return () => clearInterval(id);
+  }, [rolling, value]);
+
+  const shownValue = rolling ? previewFace : value || 1;
+  const activePips = new Set(PIP_POSITIONS[shownValue] || [4]);
 
   return (
-    <button
-      type="button"
-      onClick={canRoll ? onRoll : undefined}
-      disabled={!canRoll || rolling}
-      aria-label="Roll Dice"
-      className={`group relative flex h-16 w-16 items-center justify-center rounded-2xl border-2 bg-gradient-to-br from-white to-slate-200 p-2.5 shadow-xl transition-all duration-200 sm:h-20 sm:w-20 ${
-        rolling ? 'animate-dice-roll' : ''
-      } ${
-        canRoll && !rolling
-          ? 'cursor-pointer hover:scale-105 active:scale-95'
-          : 'cursor-default opacity-85'
-      }`}
-      style={{
-        borderColor: canRoll ? accentColor : '#475569',
-        boxShadow: canRoll
-          ? `0 0 24px -2px ${accentColor}88, inset 0 -4px 6px rgba(0,0,0,0.12)`
-          : 'inset 0 -4px 6px rgba(0,0,0,0.12)',
-      }}
-    >
-      <div className="grid h-full w-full grid-cols-3 grid-rows-3 place-items-center gap-0.5">
-        {Array.from({ length: 9 }).map((_, idx) => (
-          <span
-            key={idx}
-            className={`h-2.5 w-2.5 rounded-full transition-transform sm:h-3 sm:w-3 ${
-              activePips.has(idx)
-                ? value === 6
-                  ? 'scale-100 bg-rose-600 shadow-sm'
-                  : 'scale-100 bg-slate-900 shadow-sm'
-                : 'scale-0 bg-transparent'
-            }`}
-          />
-        ))}
-      </div>
+    <div className="relative flex flex-col items-center">
+      <button
+        type="button"
+        onClick={canRoll && !rolling ? onRoll : undefined}
+        disabled={!canRoll || rolling}
+        aria-label="Roll Dice"
+        className={`touch-manipulation group relative flex h-16 w-16 items-center justify-center rounded-2xl border-2 bg-gradient-to-br from-white via-slate-50 to-slate-200 p-2.5 transition-all duration-150 sm:h-[74px] sm:w-[74px] ${
+          rolling ? 'animate-dice-roll' : ''
+        } ${
+          canRoll && !rolling
+            ? 'cursor-pointer hover:scale-105 active:translate-y-0.5 active:scale-95'
+            : 'cursor-default opacity-80'
+        }`}
+        style={{
+          borderColor: canRoll ? accentColor : '#64748B',
+          boxShadow: canRoll
+            ? `0 5px 0 #CBD5E1, 0 0 24px 1px ${accentColor}99`
+            : '0 4px 0 #94A3B8, 0 6px 14px rgba(0,0,0,0.35)',
+        }}
+      >
+        <div className="grid h-full w-full grid-cols-3 grid-rows-3 place-items-center gap-0.5">
+          {Array.from({ length: 9 }).map((_, idx) => {
+            const isCenterOne = shownValue === 1 && idx === 4;
+            const isSixPip = shownValue === 6;
+            return (
+              <span
+                key={idx}
+                className={`rounded-full transition-transform duration-75 ${
+                  isCenterOne ? 'h-3.5 w-3.5 sm:h-4 sm:w-4' : 'h-2.5 w-2.5 sm:h-3 sm:w-3'
+                } ${
+                  activePips.has(idx)
+                    ? isCenterOne || isSixPip
+                      ? 'scale-100 bg-rose-600 shadow-inner'
+                      : 'scale-100 bg-slate-900 shadow-inner'
+                    : 'scale-0 bg-transparent'
+                }`}
+              />
+            );
+          })}
+        </div>
 
-      {canRoll && !rolling && (
-        <span
-          className="absolute -bottom-2.5 rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-slate-950 shadow"
-          style={{ backgroundColor: accentColor }}
-        >
-          Roll
-        </span>
-      )}
-    </button>
+        {canRoll && !rolling && (
+          <span
+            className="absolute -bottom-2.5 rounded-full border border-white/80 px-2.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-slate-950 shadow-md"
+            style={{ backgroundColor: accentColor }}
+          >
+            ROLL
+          </span>
+        )}
+      </button>
+    </div>
   );
 }
