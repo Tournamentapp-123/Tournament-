@@ -3,7 +3,7 @@ import { Star, Trophy, ArrowRight, ArrowDown, ArrowLeft, ArrowUp } from 'lucide-
 import {
   COLOR_META,
   getTokenCoordinates,
-} from '@shared/ludoEngine.js';
+} from '@shared/ludoEngine.ts';
 
 const CELL_STYLES = {
   redStart: 'bg-red-500 text-white',

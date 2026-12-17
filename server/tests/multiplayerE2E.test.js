@@ -266,12 +266,195 @@ test('Two separate player accounts: rooms, live WS gameplay, reconnection, match
       ['red', 'green', 'yellow', 'blue']
     );
 
-    // Verify dedicated SPA routes return HTTP 200 HTML from production build
+    // 8. Verify Arena Dashboard, Daily Bonus Coins, Leaderboard & Profile Rename
+    const dashRes = await api(baseUrl, '/api/arena/dashboard', { token: t1 });
+    assert.equal(dashRes.status, 200);
+    assert.ok(Array.isArray(dashRes.data.contests.ongoing));
+    assert.ok(Array.isArray(dashRes.data.contests.result));
+
+    const claimRes = await api(baseUrl, '/api/arena/claim-daily-coins', {
+      method: 'POST',
+      token: t1,
+    });
+    assert.equal(claimRes.status, 200);
+    assert.equal(claimRes.data.claimed, 100);
+
+    const renameRes = await api(baseUrl, '/api/arena/profile', {
+      method: 'PATCH',
+      token: t1,
+      body: { displayName: 'Raja Pro' },
+    });
+    assert.equal(renameRes.status, 200);
+    assert.equal(renameRes.data.user.displayName, 'Raja Pro');
+
+    const lbRes = await api(baseUrl, '/api/arena/leaderboard?game=overall&period=all-time');
+    assert.equal(lbRes.status, 200);
+    assert.ok(lbRes.data.leaderboard.length >= 4);
+
+    // 9. Verify Admin Authorization + Free Fire + BGMI Tournament Systems End-to-End
+    const unauthAdmin = await api(baseUrl, '/api/admin/overview', { token: t1 });
+    assert.equal(unauthAdmin.status, 403);
+
+    const adminLogin = await api(baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { username: 'arena_admin', password: 'ArenaAdmin123!' },
+    });
+    assert.equal(adminLogin.status, 200);
+    const adminToken = adminLogin.data.token;
+
+    // Free Fire Squad Tournament Creation -> Team Reg -> Locked/Released Room -> Result Verify
+    const ffTrn = await api(baseUrl, '/api/admin/tournaments', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        gameSlug: 'free-fire',
+        name: 'E2E Free Fire Squad Cup',
+        matchFormat: 'Full Map Squad',
+        maxParticipants: 12,
+        rewardPoints: 300,
+      },
+    });
+    assert.equal(ffTrn.status, 201);
+    const ffId = ffTrn.data.tournament.id;
+
+    const ffReg1 = await api(baseUrl, `/api/tournaments/${ffId}/register`, {
+      method: 'POST',
+      token: t1,
+      body: {
+        inGameName: 'RajaFF',
+        inGameId: '111222333',
+        teamName: 'Team Raja',
+      },
+    });
+    assert.equal(ffReg1.status, 201);
+    const inviteCode = ffReg1.data.tournament.teams[0].inviteCode;
+
+    // Duplicate registration prevented
+    const ffDup = await api(baseUrl, `/api/tournaments/${ffId}/register`, {
+      method: 'POST',
+      token: t1,
+      body: { inGameName: 'RajaFF', inGameId: '111222333' },
+    });
+    assert.equal(ffDup.status, 400);
+
+    // Player 2 joins Team Raja via invite code
+    const ffReg2 = await api(baseUrl, `/api/tournaments/${ffId}/register`, {
+      method: 'POST',
+      token: t2,
+      body: {
+        inGameName: 'NovaFF',
+        inGameId: '444555666',
+        joinInviteCode: inviteCode,
+      },
+    });
+    assert.equal(ffReg2.status, 201);
+
+    // Admin creates locked room -> Player cannot see credentials yet
+    const futureRelease = new Date(Date.now() + 3600000).toISOString();
+    const ffRoom = await api(baseUrl, '/api/admin/rooms', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        tournamentId: ffId,
+        roomName: 'FF E2E Lobby',
+        roomCodeId: 'FF-999111',
+        roomPassword: 'SECRET',
+        releaseAt: futureRelease,
+        isReleased: false,
+      },
+    });
+    assert.equal(ffRoom.status, 201);
+
+    const ffLockedView = await api(baseUrl, `/api/tournaments/${ffId}`, { token: t1 });
+    assert.equal(ffLockedView.data.tournament.rooms[0].credentialsVisible, false);
+    assert.equal(ffLockedView.data.tournament.rooms[0].roomCodeId, null);
+
+    // Admin releases room -> Registered player sees Room ID & Password; unregistered does not
+    await api(baseUrl, `/api/admin/rooms/${ffRoom.data.room.id}/release`, {
+      method: 'POST',
+      token: adminToken,
+      body: { release: true },
+    });
+    const ffUnlockedView = await api(baseUrl, `/api/tournaments/${ffId}`, { token: t1 });
+    assert.equal(ffUnlockedView.data.tournament.rooms[0].credentialsVisible, true);
+    assert.equal(ffUnlockedView.data.tournament.rooms[0].roomCodeId, 'FF-999111');
+
+    const ffStrangerView = await api(baseUrl, `/api/tournaments/${ffId}`, {
+      token: p3Res.data.token,
+    });
+    assert.equal(ffStrangerView.data.tournament.rooms[0].credentialsVisible, false);
+    assert.equal(ffStrangerView.data.tournament.rooms[0].roomCodeId, null);
+
+    // Player submits Free Fire result -> Admin verifies -> Leaderboard updates
+    const ffSubmit = await api(baseUrl, `/api/tournaments/${ffId}/results`, {
+      method: 'POST',
+      token: t1,
+      body: { placement: 1, kills: 6 },
+    });
+    assert.equal(ffSubmit.status, 201);
+    assert.equal(ffSubmit.data.result.totalPoints, 160);
+
+    const ffVerify = await api(
+      baseUrl,
+      `/api/admin/results/${ffSubmit.data.result.id}/verify`,
+      { method: 'POST', token: adminToken, body: { approve: true } }
+    );
+    assert.equal(ffVerify.status, 200);
+    assert.equal(ffVerify.data.result.verified, true);
+
+    const ffLb = await api(baseUrl, '/api/arena/leaderboard?game=free-fire&period=all-time');
+    assert.ok(ffLb.data.leaderboard.some((r) => r.id === u1.id && r.totalPoints >= 160));
+
+    // BGMI Tournament Creation -> Registration -> Result Verification
+    const bgmiTrn = await api(baseUrl, '/api/admin/tournaments', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        gameSlug: 'bgmi',
+        name: 'E2E BGMI Solo Cup',
+        matchFormat: 'Solo',
+        maxParticipants: 20,
+        rewardPoints: 250,
+      },
+    });
+    assert.equal(bgmiTrn.status, 201);
+    const bgmiId = bgmiTrn.data.tournament.id;
+
+    const bgmiReg = await api(baseUrl, `/api/tournaments/${bgmiId}/register`, {
+      method: 'POST',
+      token: t2,
+      body: { inGameName: 'P2BGMI', inGameId: '777888999' },
+    });
+    assert.equal(bgmiReg.status, 201);
+
+    const bgmiSubmit = await api(baseUrl, `/api/tournaments/${bgmiId}/results`, {
+      method: 'POST',
+      token: t2,
+      body: { placement: 1, kills: 4 },
+    });
+    await api(baseUrl, `/api/admin/results/${bgmiSubmit.data.result.id}/verify`, {
+      method: 'POST',
+      token: adminToken,
+      body: { approve: true },
+    });
+    const bgmiLb = await api(baseUrl, '/api/arena/leaderboard?game=bgmi&period=all-time');
+    assert.ok(bgmiLb.data.leaderboard.some((r) => r.id === u2.id && r.totalPoints >= 140));
+
+    // Verify all dedicated SPA routes return HTTP 200 HTML from production build
     for (const route of [
+      '/',
+      '/games/free-fire',
+      '/games/bgmi',
+      '/promotions',
+      '/leaderboard',
+      '/rewards',
+      '/profile',
+      '/admin',
       '/games/ludo',
       '/games/ludo/rooms',
       `/games/ludo/play/${q4_4.data.match.id}`,
       '/games/ludo/tournaments',
+      '/games/ludo/history',
     ]) {
       const pageRes = await fetch(`${baseUrl}${route}`);
       assert.equal(pageRes.status, 200);

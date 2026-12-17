@@ -7,7 +7,7 @@ import {
   applyTokenMove,
   computeStandings,
   getNextTurnUserId,
-} from '../shared/ludoEngine.js';
+} from '../shared/ludoEngine.ts';
 
 const TURN_DURATION_MS = 25000;
 
@@ -33,9 +33,12 @@ export function createLudoService(store, broadcaster) {
       id: u.id,
       username: u.username,
       displayName: u.displayName,
+      role: u.role || 'player',
       avatarColor: u.avatarColor,
       eloRating: u.eloRating,
+      arenaCoins: u.arenaCoins ?? 200,
       trophies: u.trophies,
+      lastDailyClaimAt: u.lastDailyClaimAt ?? null,
     };
   }
 
@@ -156,7 +159,19 @@ export function createLudoService(store, broadcaster) {
         st.winStreak += 1;
         st.bestStreak = Math.max(st.bestStreak, st.winStreak);
         st.eloRating += 25;
-        if (userObj) userObj.eloRating = st.eloRating;
+        if (userObj) {
+          userObj.eloRating = st.eloRating;
+          userObj.arenaCoins = (userObj.arenaCoins ?? 200) + 50;
+        }
+        if (!db.coinTransactions) db.coinTransactions = [];
+        db.coinTransactions.unshift({
+          id: generateId('coin'),
+          userId: p.userId,
+          title: `Ludo ${match.mode.toUpperCase()} Victory Reward`,
+          amount: 50,
+          type: 'match_win',
+          createdAt: now,
+        });
       } else {
         st.losses += 1;
         st.winStreak = 0;
@@ -780,8 +795,12 @@ export function createLudoService(store, broadcaster) {
     return db.tournaments.find((t) => t.id === tournamentId) || null;
   }
 
-  function createTournament(user, { title, description, mode = '2p', maxParticipants = 4 }) {
+  function createTournament(
+    user,
+    { title, description, mode = '2p', formatType = 'knockout', maxParticipants = 4 }
+  ) {
     if (!['2p', '4p'].includes(mode)) throw new Error('Invalid tournament mode');
+    if (!['knockout', 'league'].includes(formatType)) throw new Error('Invalid tournament format');
     const maxP = Number(maxParticipants);
     if (![4, 8].includes(maxP)) throw new Error('Bracket size must be 4 or 8');
 
@@ -790,6 +809,7 @@ export function createLudoService(store, broadcaster) {
       id: generateId('trn'),
       title: (title || 'Ludo Knockout Cup').trim().slice(0, 64),
       description: (description || 'Single-elimination esports bracket').trim().slice(0, 160),
+      formatType,
       mode,
       maxParticipants: maxP,
       status: 'registration',
@@ -1067,6 +1087,13 @@ export function createLudoService(store, broadcaster) {
     };
   }
 
+  function getLudoHistory(userId) {
+    const db = store.getState();
+    const myMatches = db.matchHistory.filter((h) => h.players.some((p) => p.userId === userId));
+    const allMatches = db.matchHistory.slice(0, 50);
+    return { myMatches, allMatches };
+  }
+
   return {
     sanitizeUser,
     listRooms,
@@ -1092,5 +1119,6 @@ export function createLudoService(store, broadcaster) {
     startTournament,
     launchTournamentMatch,
     getStatsAndHistory,
+    getLudoHistory,
   };
 }

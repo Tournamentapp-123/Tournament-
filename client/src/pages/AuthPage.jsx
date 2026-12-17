@@ -18,7 +18,7 @@ export default function AuthPage() {
 
   useEffect(() => {
     if (user) {
-      navigate('/games/ludo', { replace: true });
+      navigate('/', { replace: true });
     }
   }, [user, navigate]);
 
@@ -33,12 +33,13 @@ export default function AuthPage() {
     setError('');
     setSubmitting(true);
     try {
+      let signedUser;
       if (mode === 'login') {
-        await login(username, password);
+        signedUser = await login(username, password);
       } else {
-        await register(username, displayName || username, password);
+        signedUser = await register(username, displayName || username, password);
       }
-      navigate('/games/ludo');
+      navigate(signedUser?.role === 'admin' ? '/admin' : '/');
     } catch (err) {
       setError(err.message);
     } finally {
@@ -46,12 +47,13 @@ export default function AuthPage() {
     }
   }
 
-  async function quickDemoSignIn(demoUsername) {
+  async function quickDemoSignIn(acc) {
     setError('');
     setSubmitting(true);
     try {
-      await login(demoUsername, 'ArenaPass123!');
-      navigate('/games/ludo');
+      const demoPass = acc.role === 'admin' ? 'ArenaAdmin123!' : 'ArenaPass123!';
+      const signedUser = await login(acc.username, demoPass);
+      navigate(signedUser?.role === 'admin' ? '/admin' : '/');
     } catch (err) {
       setError(err.message);
     } finally {
@@ -60,24 +62,23 @@ export default function AuthPage() {
   }
 
   return (
-    <div className="mx-auto flex max-w-4xl flex-col gap-6 px-4 py-8 sm:px-6 lg:flex-row lg:py-14">
-      {/* Main Form */}
-      <div className="flex-1 rounded-2xl border border-slate-800 bg-[#111827] p-6 shadow-2xl sm:p-8">
+    <div className="mx-auto flex max-w-4xl flex-col gap-5 px-4 py-6 lg:flex-row lg:py-10">
+      <div className="flex-1 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500/15 text-cyan-400">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-white">
             <Swords className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-xl font-black text-white">
+            <h1 className="text-lg font-black text-slate-900">
               {mode === 'login' ? 'Sign In to ESPORTS ARENA' : 'Create Arena Account'}
             </h1>
-            <p className="text-xs text-slate-400">
-              Compete in online multiplayer Ludo & knockout brackets
+            <p className="text-xs text-slate-500">
+              Play multiplayer Ludo &amp; skill tournaments
             </p>
           </div>
         </div>
 
-        <div className="mt-5 grid grid-cols-2 gap-2 rounded-xl bg-slate-900 p-1">
+        <div className="mt-5 grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
           <button
             type="button"
             onClick={() => {
@@ -85,7 +86,7 @@ export default function AuthPage() {
               setError('');
             }}
             className={`rounded-lg py-2 text-xs font-bold transition ${
-              mode === 'login' ? 'bg-cyan-500 text-slate-950' : 'text-slate-400 hover:text-white'
+              mode === 'login' ? 'bg-blue-600 text-white shadow' : 'text-slate-600'
             }`}
           >
             Sign In
@@ -97,7 +98,7 @@ export default function AuthPage() {
               setError('');
             }}
             className={`rounded-lg py-2 text-xs font-bold transition ${
-              mode === 'register' ? 'bg-cyan-500 text-slate-950' : 'text-slate-400 hover:text-white'
+              mode === 'register' ? 'bg-blue-600 text-white shadow' : 'text-slate-600'
             }`}
           >
             Register
@@ -105,59 +106,55 @@ export default function AuthPage() {
         </div>
 
         {error && (
-          <div className="mt-4 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs font-medium text-rose-300">
+          <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
             {error}
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
           <div>
-            <label className="mb-1.5 block text-xs font-semibold text-slate-300">
-              Username
-            </label>
+            <label className="mb-1 block text-xs font-bold text-slate-700">Username</label>
             <input
               type="text"
               required
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="e.g. shadow_knight"
-              className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+              className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
             />
           </div>
 
           {mode === 'register' && (
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-slate-300">
+              <label className="mb-1 block text-xs font-bold text-slate-700">
                 Display Name
               </label>
               <input
                 type="text"
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="e.g. Shadow Knight"
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+                placeholder="e.g. Raja"
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
               />
             </div>
           )}
 
           <div>
-            <label className="mb-1.5 block text-xs font-semibold text-slate-300">
-              Password
-            </label>
+            <label className="mb-1 block text-xs font-bold text-slate-700">Password</label>
             <input
               type="password"
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
-              className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+              className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:bg-white focus:outline-none"
             />
           </div>
 
           <button
             type="submit"
             disabled={submitting}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-500 py-3 text-sm font-black text-slate-950 transition hover:bg-cyan-400 disabled:opacity-50"
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-3 text-sm font-black text-white shadow-md shadow-blue-600/20 transition hover:bg-blue-700 disabled:opacity-50"
           >
             {mode === 'login' ? <LogIn className="h-4 w-4" /> : <UserPlus className="h-4 w-4" />}
             {submitting ? 'Please wait...' : mode === 'login' ? 'Sign In' : 'Create Account'}
@@ -165,15 +162,13 @@ export default function AuthPage() {
         </form>
       </div>
 
-      {/* Quick Demo Player Switcher for 2-Player Testing */}
-      <div className="w-full rounded-2xl border border-slate-800 bg-[#111827] p-6 lg:w-80">
-        <div className="flex items-center gap-2 text-cyan-400">
+      <div className="w-full rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:w-80">
+        <div className="flex items-center gap-2 text-blue-600">
           <Sparkles className="h-4 w-4" />
-          <h2 className="text-sm font-black uppercase tracking-wider">Quick Test Accounts</h2>
+          <h2 className="text-xs font-black uppercase tracking-wider">Quick Test Accounts</h2>
         </div>
-        <p className="mt-1.5 text-xs text-slate-400">
-          Open two browser windows or tabs and sign in with two different accounts below to play live
-          multiplayer immediately.
+        <p className="mt-1.5 text-xs text-slate-500">
+          Use two tabs with different accounts below to test real-time multiplayer Ludo.
         </p>
 
         <div className="mt-4 space-y-2.5">
@@ -182,8 +177,8 @@ export default function AuthPage() {
               key={acc.id}
               type="button"
               disabled={submitting}
-              onClick={() => quickDemoSignIn(acc.username)}
-              className="flex w-full items-center justify-between rounded-xl border border-slate-800 bg-slate-900/90 p-3 text-left transition hover:border-cyan-500/50 hover:bg-slate-800"
+              onClick={() => quickDemoSignIn(acc)}
+              className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 p-3 text-left transition hover:border-blue-500 hover:bg-blue-50/50"
             >
               <div className="flex items-center gap-2.5">
                 <span
@@ -193,12 +188,18 @@ export default function AuthPage() {
                   {acc.displayName[0]}
                 </span>
                 <div>
-                  <div className="text-xs font-bold text-white">{acc.displayName}</div>
-                  <div className="text-[11px] text-slate-400">@{acc.username}</div>
+                  <div className="text-xs font-bold text-slate-900">{acc.displayName}</div>
+                  <div className="text-[11px] text-slate-500">@{acc.username}</div>
                 </div>
               </div>
-              <span className="rounded-md bg-cyan-500/15 px-2 py-1 text-[11px] font-bold text-cyan-300">
-                {acc.eloRating} ELO
+              <span
+                className={`rounded-md px-2 py-1 text-[11px] font-bold ${
+                  acc.role === 'admin'
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-blue-100 text-blue-700'
+                }`}
+              >
+                {acc.role === 'admin' ? 'ADMIN' : `${acc.eloRating} ELO`}
               </span>
             </button>
           ))}

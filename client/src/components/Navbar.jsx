@@ -1,162 +1,188 @@
-import React, { useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
-import {
-  Swords,
-  Gamepad2,
-  DoorOpen,
-  Trophy,
-  LogOut,
-  Menu,
-  X,
-  Wifi,
-  WifiOff,
-  UserCheck,
-} from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { Coins, Plus, Bell, Shield, Swords, LogIn } from 'lucide-react';
+import { apiRequest } from '../lib/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 
 export default function Navbar() {
-  const { user, wsStatus, logout } = useAuth();
+  const { user, wsStatus } = useAuth();
   const location = useLocation();
-  const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
 
-  const navItems = [
-    { to: '/', label: 'Arena Home', icon: Swords },
-    { to: '/games/ludo', label: 'Ludo Hub', icon: Gamepad2 },
-    { to: '/games/ludo/rooms', label: 'Rooms', icon: DoorOpen },
-    { to: '/games/ludo/tournaments', label: 'Tournaments', icon: Trophy },
-  ];
+  useEffect(() => {
+    if (!user) return;
+    apiRequest('/api/arena/dashboard')
+      .then((res) => {
+        setNotifications(res.notifications || []);
+        setUnreadCount(res.unreadCount || 0);
+      })
+      .catch(() => {});
+  }, [user, location.pathname]);
 
-  function isActive(to) {
-    if (to === '/') return location.pathname === '/';
-    if (to === '/games/ludo') return location.pathname === '/games/ludo';
-    return location.pathname.startsWith(to);
+  async function toggleNotif() {
+    const next = !notifOpen;
+    setNotifOpen(next);
+    if (next && unreadCount > 0) {
+      try {
+        await apiRequest('/api/arena/notifications/read', { method: 'POST' });
+        setUnreadCount(0);
+      } catch {
+        // ignore
+      }
+    }
   }
 
+  const desktopLinks = [
+    { to: '/', label: 'Home' },
+    { to: '/games/free-fire', label: 'Free Fire' },
+    { to: '/games/bgmi', label: 'BGMI' },
+    { to: '/games/ludo', label: 'Ludo' },
+    { to: '/leaderboard', label: 'Leaderboard' },
+  ];
+
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-800/90 bg-[#080C17]/90 backdrop-blur-md">
-      <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
+    <div className="sticky top-0 z-40 px-3 pt-2.5 sm:px-4">
+      <header className="liquid-glass mx-auto flex max-w-6xl items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 sm:px-5">
+        {/* Brand Emblem */}
         <Link to="/" className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 shadow-lg shadow-cyan-500/20">
-            <Swords className="h-5 w-5 text-white" />
+          <div className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 via-indigo-600 to-cyan-500 text-white shadow-md shadow-blue-600/25 sm:h-10 sm:w-10">
+            <Swords className="h-5 w-5" />
+            {user && wsStatus === 'connected' && (
+              <span
+                title="Live Multiplayer Connected"
+                className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-emerald-500"
+              />
+            )}
           </div>
           <div>
-            <div className="text-sm font-black tracking-wider text-white sm:text-base">
-              ESPORTS <span className="text-cyan-400">ARENA</span>
+            <div className="text-sm font-black tracking-wider text-slate-900 sm:text-base">
+              ESPORTS <span className="bg-gradient-to-r from-blue-600 to-cyan-500 bg-clip-text text-transparent">ARENA</span>
             </div>
-            <div className="text-[10px] font-medium uppercase tracking-widest text-slate-400">
-              Skill &bull; Ranked &bull; Free Play
+            <div className="text-[9px] font-extrabold uppercase tracking-widest text-slate-500">
+              FF &bull; BGMI &bull; LUDO
             </div>
           </div>
         </Link>
 
-        <nav className="hidden items-center gap-1.5 md:flex">
-          {navItems.map(({ to, label, icon: Icon }) => (
-            <Link
-              key={to}
-              to={to}
-              className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition ${
-                isActive(to)
-                  ? 'bg-cyan-500/15 text-cyan-300 ring-1 ring-cyan-500/40'
-                  : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              {label}
-            </Link>
-          ))}
-        </nav>
-
-        <div className="flex items-center gap-2.5">
-          {user ? (
-            <>
-              <div
-                title={`WebSocket: ${wsStatus}`}
-                className={`hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium sm:flex ${
-                  wsStatus === 'connected'
-                    ? 'bg-emerald-500/10 text-emerald-400 ring-1 ring-emerald-500/30'
-                    : 'bg-amber-500/10 text-amber-400 ring-1 ring-amber-500/30'
+        {/* Desktop Pill Navigation */}
+        <nav className="hidden items-center gap-1 rounded-full border border-white/80 bg-white/60 p-1 backdrop-blur-md md:flex">
+          {desktopLinks.map(({ to, label }) => {
+            const active =
+              to === '/' ? location.pathname === '/' : location.pathname.startsWith(to);
+            return (
+              <Link
+                key={to}
+                to={to}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${
+                  active
+                    ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:bg-white/80 hover:text-slate-900'
                 }`}
               >
-                {wsStatus === 'connected' ? (
-                  <Wifi className="h-3.5 w-3.5" />
-                ) : (
-                  <WifiOff className="h-3.5 w-3.5" />
-                )}
-                <span>{wsStatus === 'connected' ? 'Live' : 'Syncing'}</span>
-              </div>
+                {label}
+              </Link>
+            );
+          })}
+          {user?.role === 'admin' && (
+            <Link
+              to="/admin"
+              className={`flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-extrabold transition ${
+                location.pathname.startsWith('/admin')
+                  ? 'bg-slate-900 text-white'
+                  : 'bg-slate-100 text-slate-800 hover:bg-slate-200'
+              }`}
+            >
+              <Shield className="h-3.5 w-3.5 text-blue-500" />
+              Admin
+            </Link>
+          )}
+        </nav>
 
-              <div className="flex items-center gap-2 rounded-xl border border-slate-700/80 bg-slate-900/90 px-2.5 py-1.5">
-                <span
-                  className="flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold text-white"
-                  style={{ backgroundColor: user.avatarColor || '#3B82F6' }}
-                >
-                  {user.displayName?.[0]?.toUpperCase() || 'P'}
-                </span>
-                <div className="hidden text-left sm:block">
-                  <div className="text-xs font-bold leading-none text-white">
-                    {user.displayName}
-                  </div>
-                  <div className="mt-0.5 text-[10px] font-medium text-cyan-400">
-                    {user.eloRating} ELO
-                  </div>
-                </div>
-              </div>
-
+        {/* Right Controls */}
+        <div className="relative flex items-center gap-2">
+          {user ? (
+            <>
               <button
                 type="button"
-                onClick={() => {
-                  logout();
-                  navigate('/login');
-                }}
-                title="Sign out"
-                className="rounded-lg border border-slate-700/80 bg-slate-900 p-2 text-slate-300 transition hover:border-rose-500/50 hover:text-rose-400"
+                onClick={toggleNotif}
+                aria-label="Notifications"
+                className="relative flex h-9 w-9 items-center justify-center rounded-full border border-white/80 bg-white/70 text-slate-700 shadow-sm transition hover:bg-white"
               >
-                <LogOut className="h-4 w-4" />
+                <Bell className="h-4 w-4" />
+                {unreadCount > 0 && (
+                  <span className="absolute -right-0.5 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-rose-600 text-[9px] font-black text-white">
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </span>
+                )}
               </button>
+
+              <Link
+                to="/rewards"
+                className="flex items-center gap-1.5 rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 py-1 pl-2.5 pr-1 text-white shadow-md shadow-blue-600/25 transition hover:brightness-110"
+              >
+                <Coins className="h-3.5 w-3.5 text-amber-300" />
+                <span className="text-xs font-extrabold tracking-tight sm:text-sm">
+                  {Number(user.arenaCoins ?? 200).toFixed(0)}
+                </span>
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/25">
+                  <Plus className="h-3.5 w-3.5 stroke-[3]" />
+                </span>
+              </Link>
+
+              <Link
+                to="/profile"
+                title={user.displayName}
+                className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-white text-xs font-black text-white shadow-md"
+                style={{ backgroundColor: user.avatarColor || '#2563EB' }}
+              >
+                {user.displayName?.[0]?.toUpperCase() || 'P'}
+              </Link>
             </>
           ) : (
             <Link
               to="/login"
-              className="flex items-center gap-1.5 rounded-lg bg-cyan-500 px-3.5 py-2 text-sm font-bold text-slate-950 transition hover:bg-cyan-400"
+              className="flex items-center gap-1.5 rounded-full bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-500 px-4 py-2 text-xs font-black text-white shadow-md shadow-blue-600/25 transition hover:brightness-110"
             >
-              <UserCheck className="h-4 w-4" />
+              <LogIn className="h-3.5 w-3.5" />
               Sign In
             </Link>
           )}
 
-          <button
-            type="button"
-            onClick={() => setOpen((v) => !v)}
-            className="rounded-lg border border-slate-700 bg-slate-900 p-2 text-slate-200 md:hidden"
-            aria-label="Toggle Menu"
-          >
-            {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-          </button>
+          {notifOpen && (
+            <div className="liquid-glass absolute right-0 top-12 z-50 w-80 rounded-2xl p-3 shadow-2xl">
+              <div className="mb-2 flex items-center justify-between border-b border-slate-200/70 pb-2">
+                <span className="text-xs font-black uppercase tracking-wider text-slate-800">
+                  Notifications
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setNotifOpen(false)}
+                  className="text-xs font-bold text-blue-600"
+                >
+                  Close
+                </button>
+              </div>
+              {notifications.length === 0 ? (
+                <p className="py-4 text-center text-xs text-slate-500">No notifications yet.</p>
+              ) : (
+                <div className="max-h-64 space-y-2 overflow-y-auto">
+                  {notifications.slice(0, 8).map((n) => (
+                    <div
+                      key={n.id}
+                      className="rounded-xl border border-white/80 bg-white/75 p-2.5"
+                    >
+                      <div className="text-xs font-bold text-slate-900">{n.title}</div>
+                      <div className="mt-0.5 text-[11px] text-slate-600">{n.message}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
-      </div>
-
-      {open && (
-        <div className="border-t border-slate-800 bg-[#0B1120] px-4 py-3 md:hidden">
-          <div className="grid grid-cols-2 gap-2">
-            {navItems.map(({ to, label, icon: Icon }) => (
-              <Link
-                key={to}
-                to={to}
-                onClick={() => setOpen(false)}
-                className={`flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold ${
-                  isActive(to)
-                    ? 'bg-cyan-500/15 text-cyan-300 ring-1 ring-cyan-500/40'
-                    : 'bg-slate-900/70 text-slate-300'
-                }`}
-              >
-                <Icon className="h-4 w-4" />
-                {label}
-              </Link>
-            ))}
-          </div>
-        </div>
-      )}
-    </header>
+      </header>
+    </div>
   );
 }

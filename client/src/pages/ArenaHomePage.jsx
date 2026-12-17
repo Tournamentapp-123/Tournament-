@@ -1,158 +1,290 @@
-import React from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import {
-  Swords,
+  PlayCircle,
+  History,
+  CheckCircle2,
   Gamepad2,
   Trophy,
   DoorOpen,
-  ShieldCheck,
-  Zap,
+  Swords,
+  Shield,
+  Flame,
   Users,
-  ArrowRight,
+  Zap,
+  Crosshair,
 } from 'lucide-react';
+import { apiRequest } from '../lib/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import { GAME_HERO_IMAGES } from '../lib/gameImages.js';
+import Game3DSlider from '../components/Game3DSlider.jsx';
+
+const EXCLUSIVE_CARDS = [
+  { title: 'FF FULL MAP SOLO', to: '/games/free-fire', image: '/images/ff-solo.jpg', bg: 'from-orange-600 via-red-700 to-slate-900', tag: 'FF' },
+  { title: 'FF CLASH SQUAD', to: '/games/free-fire', image: '/images/ff-clash.jpg', bg: 'from-cyan-500 via-blue-700 to-slate-900', tag: '4V4' },
+  { title: 'FF LONE WOLF', to: '/games/free-fire', image: '/images/ff-lonewolf.jpg', bg: 'from-rose-500 via-purple-800 to-slate-900', tag: '1V1' },
+  { title: 'BGMI SQUAD CUP', to: '/games/bgmi', image: '/images/bgmi-squad.jpg', bg: 'from-amber-500 via-yellow-700 to-slate-900', tag: 'BGMI' },
+  { title: 'BGMI TDM 4V4', to: '/games/bgmi', image: '/images/bgmi-tdm.jpg', bg: 'from-emerald-500 via-teal-800 to-slate-900', tag: 'TDM' },
+  { title: 'BGMI DUO CLASH', to: '/games/bgmi', image: '/images/bgmi-duo.jpg', bg: 'from-sky-500 via-indigo-800 to-slate-900', tag: 'DUO' },
+  { title: 'LUDO 1VS1', to: '/games/ludo', image: '/images/ludo-1v1.jpg', bg: 'from-blue-600 via-indigo-800 to-slate-900', tag: 'LIVE' },
+  { title: 'LUDO ROOMS', to: '/games/ludo/rooms', image: '/images/ludo-rooms.jpg', bg: 'from-teal-500 via-emerald-800 to-slate-900', tag: 'CODE' },
+  { title: 'LUDO BRACKETS', to: '/games/ludo/tournaments', image: '/images/ludo-brackets.jpg', bg: 'from-violet-600 via-purple-800 to-slate-900', tag: 'CUP' },
+];
 
 export default function ArenaHomePage() {
   const { user } = useAuth();
+  const navigate = useNavigate();
+
+  const [banners, setBanners] = useState([]);
+  const [gamesSummary, setGamesSummary] = useState({});
+  const [bannerIdx, setBannerIdx] = useState(0);
+  const [contestTab, setContestTab] = useState('ongoing');
+  const [gameFilter, setGameFilter] = useState('all');
+  const [contests, setContests] = useState({ ongoing: [], upcoming: [], result: [] });
+
+  useEffect(() => {
+    apiRequest('/api/arena/home')
+      .then((res) => {
+        if (res.banners?.length) setBanners(res.banners);
+        if (res.games) setGamesSummary(res.games);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    apiRequest('/api/arena/dashboard')
+      .then((res) => {
+        if (res.contests) setContests(res.contests);
+        if (res.games) setGamesSummary(res.games);
+      })
+      .catch(() => {});
+  }, [user]);
+
+  useEffect(() => {
+    if (banners.length <= 1) return undefined;
+    const timer = setInterval(() => {
+      setBannerIdx((prev) => (prev + 1) % banners.length);
+    }, 4500);
+    return () => clearInterval(timer);
+  }, [banners.length]);
+
+  const activeBanner = banners[bannerIdx % Math.max(1, banners.length)] || {
+    badge: 'FREE TO PLAY • SKILL ARENA',
+    title: 'ESPORTS ARENA',
+    highlight: 'FF • BGMI • LUDO',
+    subtitle: 'Compete across all three games for free skill points and trophies!',
+    ctaLabel: 'Explore Ludo',
+    ctaRoute: '/games/ludo',
+    gradient: 'from-slate-900 via-blue-950 to-indigo-900',
+  };
+
+  const currentList = (contests[contestTab] || []).filter(
+    (item) => gameFilter === 'all' || item.gameSlug === gameFilter
+  );
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:py-12">
-      {/* Hero Banner */}
-      <section className="relative overflow-hidden rounded-3xl border border-cyan-500/25 bg-gradient-to-br from-[#0F172A] via-[#111827] to-[#0B132B] p-6 shadow-2xl sm:p-10">
-        <div className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-cyan-500/15 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-20 left-1/3 h-64 w-64 rounded-full bg-indigo-500/15 blur-3xl" />
-
-        <div className="relative flex flex-col gap-8 lg:flex-row lg:items-center lg:justify-between">
-          <div className="max-w-2xl space-y-5">
-            <div className="inline-flex items-center gap-2 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3 py-1 text-xs font-bold uppercase tracking-widest text-cyan-300">
-              <Zap className="h-3.5 w-3.5" />
-              Competitive Skill Arena &bull; Zero Gambling
-            </div>
-            <h1 className="text-3xl font-black tracking-tight text-white sm:text-5xl">
-              ESPORTS ARENA <span className="text-cyan-400">LUDO</span> CHAMPIONSHIP
+    <div className="mx-auto max-w-6xl space-y-6 px-4 py-4">
+      {/* Promotional Banner Slider */}
+      <section>
+        <div
+          onClick={() => navigate(activeBanner.ctaRoute || '/')}
+          className={`relative cursor-pointer overflow-hidden rounded-2xl bg-gradient-to-br ${activeBanner.gradient} p-5 text-white shadow-lg transition-all sm:p-7`}
+        >
+          {GAME_HERO_IMAGES[activeBanner.gameSlug] && (
+            <img
+              src={GAME_HERO_IMAGES[activeBanner.gameSlug]}
+              alt={activeBanner.title}
+              className="pointer-events-none absolute inset-0 h-full w-full object-cover object-top"
+            />
+          )}
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-slate-950/85 via-slate-950/35 to-transparent" />
+          <div className="relative z-10">
+            <span className="inline-block rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-300 backdrop-blur-sm">
+              {activeBanner.badge}
+            </span>
+            <h1 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">
+              {activeBanner.title}{' '}
+              <span className="text-amber-400">{activeBanner.highlight}</span>
             </h1>
-            <p className="text-sm leading-relaxed text-slate-300 sm:text-base">
-              Real-time server-authoritative online multiplayer Ludo. Compete in 2-player duels,
-              4-player battles, private friend rooms, and automated knockout tournament brackets
-              across Android, iPhone, tablet, and desktop.
+            <p className="mt-1 max-w-xl text-xs text-slate-200 sm:text-sm">
+              {activeBanner.subtitle}
             </p>
-            <div className="flex flex-wrap gap-3 pt-1">
-              <Link
-                to="/games/ludo"
-                className="inline-flex items-center gap-2 rounded-xl bg-cyan-500 px-5 py-3 text-sm font-black text-slate-950 shadow-lg shadow-cyan-500/25 transition hover:bg-cyan-400"
-              >
-                <Gamepad2 className="h-4 w-4" />
-                Enter Ludo Arena
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-              <Link
-                to="/games/ludo/tournaments"
-                className="inline-flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-5 py-3 text-sm font-bold text-amber-300 transition hover:bg-amber-500/20"
-              >
-                <Trophy className="h-4 w-4" />
-                View Tournaments
-              </Link>
-              {!user && (
-                <Link
-                  to="/login"
-                  className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800/80 px-5 py-3 text-sm font-bold text-white transition hover:bg-slate-700"
-                >
-                  Sign In / Demo Accounts
-                </Link>
-              )}
+            <div className="mt-4">
+              <span className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-extrabold text-white shadow">
+                {activeBanner.ctaLabel || 'Explore'} &rarr;
+              </span>
             </div>
           </div>
+        </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:max-w-sm">
+        {banners.length > 1 && (
+          <div className="mt-2.5 flex justify-center gap-1.5">
+            {banners.map((b, idx) => (
+              <button
+                key={b.id}
+                type="button"
+                onClick={() => setBannerIdx(idx)}
+                aria-label={`Banner ${idx + 1}`}
+                className={`h-2 rounded-full transition-all ${
+                  idx === bannerIdx ? 'w-5 bg-blue-600' : 'w-2 bg-slate-300'
+                }`}
+              />
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* 1. 3D ONE-BY-ONE GAME SLIDER (FREE FIRE, BGMI, LUDO) */}
+      <Game3DSlider gamesSummary={gamesSummary} />
+
+      {/* My Contests with Game-Specific Filters */}
+      <section>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-extrabold text-slate-900">My Contests</h2>
+            <p className="text-xs font-medium text-slate-500">
+              Your Registrations &amp; Match History
+            </p>
+          </div>
+
+          <div className="flex gap-1.5">
             {[
-              { label: 'Game Modes', value: '2P & 4P', sub: 'Ranked & Casual' },
-              { label: 'Dice Security', value: 'CSPRNG', sub: 'Server-Verified' },
-              { label: 'Reconnection', value: 'Instant', sub: 'Live State Sync' },
-              { label: 'Entry Cost', value: 'FREE', sub: 'Skill ELO Only' },
-            ].map((item) => (
-              <div
-                key={item.label}
-                className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 backdrop-blur"
+              { key: 'all', label: 'All' },
+              { key: 'free-fire', label: 'Free Fire' },
+              { key: 'bgmi', label: 'BGMI' },
+              { key: 'ludo', label: 'Ludo' },
+            ].map((f) => (
+              <button
+                key={f.key}
+                type="button"
+                onClick={() => setGameFilter(f.key)}
+                className={`rounded-full px-3 py-1 text-[11px] font-extrabold transition ${
+                  gameFilter === f.key
+                    ? 'bg-blue-600 text-white'
+                    : 'border border-slate-200 bg-white text-slate-600 hover:border-blue-300'
+                }`}
               >
-                <div className="text-xs font-semibold text-slate-400">{item.label}</div>
-                <div className="mt-1 text-xl font-black text-white">{item.value}</div>
-                <div className="mt-0.5 text-[11px] font-medium text-cyan-400">{item.sub}</div>
-              </div>
+                {f.label}
+              </button>
             ))}
           </div>
         </div>
-      </section>
 
-      {/* Featured Arena Modules */}
-      <section className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-        <Link
-          to="/games/ludo"
-          className="group rounded-2xl border border-slate-800 bg-[#111827] p-6 transition hover:border-cyan-500/50 hover:bg-[#141E33]"
-        >
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-cyan-500/15 text-cyan-400">
-            <Users className="h-6 w-6" />
-          </div>
-          <h2 className="mt-4 text-lg font-bold text-white group-hover:text-cyan-300">
-            Quick Online Matchmaking
-          </h2>
-          <p className="mt-2 text-sm text-slate-400">
-            Queue up for instant 2-player 1v1 duels or 4-player arena showdowns with live ELO
-            tracking and match history.
-          </p>
-        </Link>
-
-        <Link
-          to="/games/ludo/rooms"
-          className="group rounded-2xl border border-slate-800 bg-[#111827] p-6 transition hover:border-emerald-500/50 hover:bg-[#141E33]"
-        >
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
-            <DoorOpen className="h-6 w-6" />
-          </div>
-          <h2 className="mt-4 text-lg font-bold text-white group-hover:text-emerald-300">
-            Private & Public Rooms
-          </h2>
-          <p className="mt-2 text-sm text-slate-400">
-            Create a 6-character invite room code for friends or join open lobbies in seconds.
-          </p>
-        </Link>
-
-        <Link
-          to="/games/ludo/tournaments"
-          className="group rounded-2xl border border-slate-800 bg-[#111827] p-6 transition hover:border-amber-500/50 hover:bg-[#141E33] sm:col-span-2 lg:col-span-1"
-        >
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
-            <Trophy className="h-6 w-6" />
-          </div>
-          <h2 className="mt-4 text-lg font-bold text-white group-hover:text-amber-300">
-            Knockout Tournaments
-          </h2>
-          <p className="mt-2 text-sm text-slate-400">
-            Enter 4 or 8-player brackets. Winners advance automatically when matches conclude and
-            earn championship trophies.
-          </p>
-        </Link>
-      </section>
-
-      {/* Fair Play Notice */}
-      <section className="mt-8 flex flex-col items-start justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-5 sm:flex-row sm:items-center">
-        <div className="flex items-start gap-3">
-          <ShieldCheck className="mt-0.5 h-6 w-6 shrink-0 text-emerald-400" />
-          <div>
-            <h3 className="text-sm font-bold text-white">
-              Server-Authoritative Fair Play Engine
-            </h3>
-            <p className="text-xs text-slate-400">
-              All dice rolls are cryptographically generated on the server. Every move, safe-square
-              rule, capture, and winner calculation is strictly validated server-side.
-            </p>
-          </div>
+        <div className="mt-3 grid grid-cols-3 gap-3">
+          {[
+            { key: 'ongoing', label: 'ONGOING', icon: PlayCircle },
+            { key: 'upcoming', label: 'UPCOMING', icon: History },
+            { key: 'result', label: 'RESULTS', icon: CheckCircle2 },
+          ].map(({ key, label, icon: Icon }) => {
+            const selected = contestTab === key;
+            const filteredCount = (contests[key] || []).filter(
+              (item) => gameFilter === 'all' || item.gameSlug === gameFilter
+            ).length;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setContestTab(key)}
+                className={`liquid-glass flex flex-col items-center justify-center rounded-2xl py-3.5 transition ${
+                  selected
+                    ? 'ring-2 ring-blue-600/70'
+                    : 'hover:ring-1 hover:ring-blue-400/50'
+                }`}
+              >
+                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-50 text-blue-600">
+                  <Icon className="h-5 w-5" />
+                </div>
+                <span className="mt-1.5 text-[11px] font-extrabold tracking-wide text-slate-800">
+                  {label}
+                </span>
+                {user && filteredCount > 0 && (
+                  <span className="mt-0.5 rounded-full bg-blue-100 px-2 text-[10px] font-bold text-blue-700">
+                    {filteredCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
-        <Link
-          to="/games/ludo"
-          className="shrink-0 rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-bold text-white hover:bg-slate-700"
-        >
-          Play Now
-        </Link>
+
+        <div className="liquid-glass mt-3 rounded-2xl p-3.5">
+          {!user ? (
+            <div className="flex items-center justify-between gap-2 text-xs text-slate-600">
+              <span>Sign in to track your Free Fire, BGMI &amp; Ludo contests.</span>
+              <Link
+                to="/login"
+                className="shrink-0 rounded-lg bg-blue-600 px-3 py-1.5 font-bold text-white"
+              >
+                Sign In
+              </Link>
+            </div>
+          ) : currentList.length === 0 ? (
+            <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+              <span>No {contestTab} entries for this filter.</span>
+              <Link to="/games/free-fire" className="font-bold text-blue-600 hover:underline">
+                Browse Tournaments &rarr;
+              </Link>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {currentList.slice(0, 5).map((item) => (
+                <Link
+                  key={`${item.kind}-${item.id}`}
+                  to={item.to}
+                  className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-3 py-2.5 transition hover:border-blue-300"
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[9px] font-black uppercase text-blue-700">
+                        {item.gameSlug}
+                      </span>
+                      <span className="text-xs font-extrabold text-slate-900">{item.title}</span>
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-slate-500">{item.subtitle}</div>
+                  </div>
+                  <span className="rounded-lg bg-blue-600 px-2.5 py-1 text-[10px] font-bold text-white">
+                    Open
+                  </span>
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Exclusive Tournaments 3-Column Grid across all 3 games */}
+      <section>
+        <h2 className="text-lg font-extrabold text-slate-900">Exclusive Tournaments</h2>
+        <p className="text-xs font-medium text-slate-500">
+          Free Fire &bull; BGMI &bull; Ludo Quick Modes
+        </p>
+
+        <div className="mt-3 grid grid-cols-3 gap-3 sm:gap-4">
+          {EXCLUSIVE_CARDS.map((card) => (
+            <Link
+              key={card.title}
+              to={card.to}
+              className="liquid-glass group overflow-hidden rounded-2xl transition hover:-translate-y-1 hover:shadow-xl"
+            >
+              <div
+                className={`relative aspect-square overflow-hidden bg-gradient-to-br ${card.bg}`}
+              >
+                <img
+                  src={card.image}
+                  alt={card.title}
+                  className="h-full w-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
+                />
+                <span className="absolute right-1.5 top-1.5 rounded-md bg-black/55 px-1.5 py-0.5 text-[9px] font-black tracking-wider text-amber-300 backdrop-blur-sm">
+                  {card.tag}
+                </span>
+              </div>
+              <div className="bg-blue-600 px-1.5 py-2 text-center text-[10px] font-black tracking-wide text-white sm:text-xs">
+                {card.title}
+              </div>
+            </Link>
+          ))}
+        </div>
       </section>
     </div>
   );

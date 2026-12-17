@@ -1,0 +1,1032 @@
+import crypto from 'node:crypto';
+
+function id(prefix) {
+  return `${prefix}_${crypto.randomBytes(6).toString('hex')}`;
+}
+
+function inviteCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 6; i += 1) {
+    code += chars[crypto.randomInt(0, chars.length)];
+  }
+  return code;
+}
+
+export const GAME_FORMATS = {
+  'free-fire': [
+    'Full Map Solo',
+    'Full Map Duo',
+    'Full Map Squad',
+    'Clash Squad',
+    'Lone Wolf',
+    'Free Match',
+  ],
+  bgmi: ['Solo', 'Duo', 'Squad', 'TDM', 'Custom Room'],
+  ludo: [
+    '1v1',
+    '4 Players',
+    'Private Room',
+    'Random Matchmaking',
+    'Ludo Knockout Tournament',
+    'Ludo League Tournament',
+  ],
+};
+
+export const TOURNAMENT_STATUSES = [
+  'draft',
+  'published',
+  'registration_open',
+  'registration_closed',
+  'upcoming',
+  'ongoing',
+  'completed',
+  'cancelled',
+];
+
+export function createTournamentService(store, ludoService, broadcaster) {
+  function logAdmin(adminId, action, entityType, entityId, details = {}) {
+    const db = store.getState();
+    db.adminLogs.unshift({
+      id: id('log'),
+      adminId,
+      action,
+      entityType,
+      entityId,
+      details,
+      createdAt: new Date().toISOString(),
+    });
+    if (db.adminLogs.length > 300) db.adminLogs.length = 300;
+  }
+
+  function getUserPublic(userId) {
+    const db = store.getState();
+    const u = db.users.find((usr) => usr.id === userId);
+    if (!u) return null;
+    return ludoService.sanitizeUser(u);
+  }
+
+  function getGameStatsSummary() {
+    const db = store.getState();
+    const summary = {};
+    for (const game of db.games) {
+      if (game.slug === 'ludo') {
+        const ludoTrns = db.tournaments || [];
+        const activeMatches = (db.matches || []).filter((m) => m.status === 'active').length;
+        summary.ludo = {
+          ...game,
+          availableTournaments: ludoTrns.length,
+          ongoingMatches: activeMatches + ludoTrns.filter((t) => t.status === 'in_progress').length,
+          upcomingTournaments: ludoTrns.filter((t) => t.status === 'registration').length,
+          completedTournaments:
+            ludoTrns.filter((t) => t.status === 'completed').length +
+            (db.matchHistory || []).length,
+        };
+      } else {
+        const list = db.arenaTournaments.filter(
+          (t) => t.gameSlug === game.slug && t.status !== 'draft'
+        );
+        summary[game.slug] = {
+          ...game,
+          availableTournaments: list.length,
+          ongoingMatches: list.filter((t) => t.status === 'ongoing').length,
+          upcomingTournaments: list.filter((t) =>
+            ['published', 'registration_open', 'registration_closed', 'upcoming'].includes(t.status)
+          ).length,
+          completedTournaments: list.filter((t) => t.status === 'completed').length,
+        };
+      }
+    }
+    return summary;
+  }
+
+  function enrichTournament(trn, viewerUser) {
+    const db = store.getState();
+    const regs = db.registrations.filter(
+      (r) => r.tournamentId === trn.id && r.status !== 'cancelled'
+    );
+    const teams = db.teams.filter((tm) => tm.tournamentId === trn.id);
+    const isAdmin = viewerUser?.role === 'admin';
+    const isRegistered = Boolean(
+      viewerUser && regs.some((r) => r.userId === viewerUser.id)
+    );
+
+    const rooms = db.matchRooms
+      .filter((rm) => rm.tournamentId === trn.id)
+      .map((rm) => {
+        const released =
+          rm.isReleased || new Date(rm.releaseAt).getTime() <= Date.now();
+        const assigned =
+          rm.assignedUserIds.length === 0 ||
+          (viewerUser && rm.assignedUserIds.includes(viewerUser.id));
+        const canSeeCredentials = isAdmin || (isRegistered && released && assigned);
+
+        return {
+          id: rm.id,
+          tournamentId: rm.tournamentId,
+          gameSlug: rm.gameSlug,
+          roomName: rm.roomName,
+          mapName: rm.mapName,
+          releaseAt: rm.releaseAt,
+          isReleased: released,
+          status: rm.status,
+          credentialsVisible: canSeeCredentials,
+          roomCodeId: canSeeCredentials ? rm.roomCodeId : null,
+          roomPassword: canSeeCredentials ? rm.roomPassword : null,
+          assignedUserIds: isAdmin ? rm.assignedUserIds : undefined,
+        };
+      });
+
+    const results = db.matchResults
+      .filter((res) => res.tournamentId === trn.id)
+      .map((res) => ({
+        ...res,
+        player: getUserPublic(res.userId),
+      }))
+      .sort((a, b) => b.totalPoints - a.totalPoints || a.placement - b.placement);
+
+    return {
+      ...trn,
+      currentParticipants: regs.length,
+      isRegistered,
+      myRegistration: viewerUser
+        ? regs.find((r) => r.userId === viewerUser.id) || null
+        : null,
+      registrations: isAdmin
+        ? regs.map((r) => ({ ...r, player: getUserPublic(r.userId) }))
+        : regs.map((r) => ({
+            id: r.id,
+            userId: r.userId,
+            inGameName: r.inGameName,
+            teamId: r.teamId,
+            status: r.status,
+          })),
+      teams: teams.map((tm) => ({
+        ...tm,
+        members: db.teams ? tm.members || [] : [],
+      })),
+      rooms,
+      results,
+    };
+  }
+
+  function listTournaments({ gameSlug, status, format, includeDraft = false, viewerUser }) {
+    const db = store.getState();
+    let list = db.arenaTournaments;
+    if (!includeDraft) {
+      list = list.filter((t) => t.status !== 'draft');
+    }
+    if (gameSlug) {
+      list = list.filter((t) => t.gameSlug === gameSlug);
+    }
+    if (status) {
+      list = list.filter((t) => t.status === status);
+    }
+    if (format) {
+      list = list.filter((t) => t.matchFormat === format);
+    }
+    return list.map((t) => enrichTournament(t, viewerUser));
+  }
+
+  function getTournamentById(tournamentId, viewerUser) {
+    const db = store.getState();
+    const trn = db.arenaTournaments.find((t) => t.id === tournamentId);
+    if (!trn) return null;
+    if (trn.status === 'draft' && viewerUser?.role !== 'admin') return null;
+    return enrichTournament(trn, viewerUser);
+  }
+
+  function createTournament(adminUser, payload) {
+    const {
+      gameSlug,
+      name,
+      matchFormat,
+      description,
+      startDate,
+      startTime,
+      registrationDeadline,
+      maxParticipants,
+      rules,
+      rewardPoints,
+      status = 'registration_open',
+      scoringRules,
+    } = payload || {};
+
+    if (!['free-fire', 'bgmi', 'ludo'].includes(gameSlug)) {
+      throw new Error('Invalid game category');
+    }
+    if (!GAME_FORMATS[gameSlug].includes(matchFormat)) {
+      throw new Error(`Invalid match format for ${gameSlug}`);
+    }
+    if (!name || String(name).trim().length < 3) {
+      throw new Error('Tournament name must be at least 3 characters');
+    }
+    if (!TOURNAMENT_STATUSES.includes(status)) {
+      throw new Error('Invalid tournament status');
+    }
+
+    const maxP = Number(maxParticipants || 32);
+    if (!Number.isInteger(maxP) || maxP < 2 || maxP > 256) {
+      throw new Error('Max participants must be between 2 and 256');
+    }
+
+    const db = store.getState();
+    const now = new Date().toISOString();
+    const gradients = {
+      'free-fire': 'from-orange-500 via-red-600 to-slate-900',
+      bgmi: 'from-amber-500 via-yellow-700 to-slate-900',
+      ludo: 'from-blue-600 via-indigo-800 to-slate-900',
+    };
+
+    const trn = {
+      id: id(`trn_${gameSlug.replace('-', '')}`),
+      gameSlug,
+      name: String(name).trim().slice(0, 80),
+      imageTheme: gradients[gameSlug],
+      matchFormat,
+      description: String(description || '').trim().slice(0, 300),
+      startDate: startDate || new Date(Date.now() + 86400000).toISOString().slice(0, 10),
+      startTime: startTime || '20:00',
+      registrationDeadline:
+        registrationDeadline || new Date(Date.now() + 86400000).toISOString(),
+      maxParticipants: maxP,
+      rules: String(rules || 'Fair play rules apply. Admin decisions are final.').trim(),
+      scoringRules: scoringRules || {
+        pointsPerKill: 10,
+        placementPoints: { 1: 100, 2: 75, 3: 55, 4: 40, 5: 30 },
+      },
+      rewardPoints: Math.max(0, Number(rewardPoints ?? 200)),
+      status,
+      createdBy: adminUser.id,
+      createdAt: now,
+    };
+
+    db.arenaTournaments.unshift(trn);
+    logAdmin(adminUser.id, 'CREATE_TOURNAMENT', 'tournament', trn.id, {
+      gameSlug,
+      name: trn.name,
+      matchFormat,
+    });
+    store.save();
+    broadcaster.broadcastChannel('arena', 'tournament_catalog_updated', { gameSlug });
+    return enrichTournament(trn, adminUser);
+  }
+
+  function updateTournament(adminUser, tournamentId, updates) {
+    const db = store.getState();
+    const trn = db.arenaTournaments.find((t) => t.id === tournamentId);
+    if (!trn) throw new Error('Tournament not found');
+
+    if (updates.name !== undefined) trn.name = String(updates.name).trim().slice(0, 80);
+    if (updates.description !== undefined)
+      trn.description = String(updates.description).trim().slice(0, 300);
+    if (updates.matchFormat !== undefined) {
+      if (!GAME_FORMATS[trn.gameSlug].includes(updates.matchFormat)) {
+        throw new Error('Invalid format for this game');
+      }
+      trn.matchFormat = updates.matchFormat;
+    }
+    if (updates.status !== undefined) {
+      if (!TOURNAMENT_STATUSES.includes(updates.status)) {
+        throw new Error('Invalid tournament status');
+      }
+      trn.status = updates.status;
+    }
+    if (updates.maxParticipants !== undefined) {
+      trn.maxParticipants = Math.max(2, Number(updates.maxParticipants));
+    }
+    if (updates.registrationDeadline !== undefined) {
+      trn.registrationDeadline = updates.registrationDeadline;
+    }
+    if (updates.startDate !== undefined) trn.startDate = updates.startDate;
+    if (updates.startTime !== undefined) trn.startTime = updates.startTime;
+    if (updates.rules !== undefined) trn.rules = String(updates.rules);
+    if (updates.rewardPoints !== undefined)
+      trn.rewardPoints = Math.max(0, Number(updates.rewardPoints));
+
+    logAdmin(adminUser.id, 'UPDATE_TOURNAMENT', 'tournament', trn.id, updates);
+    store.save();
+    return enrichTournament(trn, adminUser);
+  }
+
+  function registerForTournament(user, tournamentId, payload) {
+    const db = store.getState();
+    const trn = db.arenaTournaments.find((t) => t.id === tournamentId);
+    if (!trn) throw new Error('Tournament not found');
+
+    if (trn.status !== 'registration_open') {
+      throw new Error(`Registration is currently ${trn.status.replace('_', ' ')}`);
+    }
+    if (new Date(trn.registrationDeadline).getTime() < Date.now()) {
+      throw new Error('Registration deadline has passed');
+    }
+
+    const activeRegs = db.registrations.filter(
+      (r) => r.tournamentId === tournamentId && r.status !== 'cancelled'
+    );
+    if (activeRegs.some((r) => r.userId === user.id)) {
+      throw new Error('You are already registered for this tournament');
+    }
+    if (activeRegs.length >= trn.maxParticipants) {
+      throw new Error('Tournament participant limit has been reached');
+    }
+
+    const { inGameName, inGameId, teamName, joinInviteCode, members = [] } = payload || {};
+    if (!inGameName || String(inGameName).trim().length < 2) {
+      throw new Error('In-game name (IGN) is required');
+    }
+    if (!inGameId || String(inGameId).trim().length < 3) {
+      throw new Error('In-game ID is required');
+    }
+
+    const isTeamFormat = /duo|squad|tdm/i.test(trn.matchFormat);
+    let teamId = null;
+
+    if (isTeamFormat) {
+      if (joinInviteCode) {
+        const team = db.teams.find(
+          (tm) =>
+            tm.tournamentId === tournamentId &&
+            tm.inviteCode === String(joinInviteCode).trim().toUpperCase()
+        );
+        if (!team) throw new Error('Invalid team invite code for this tournament');
+        const maxTeamSize = /duo/i.test(trn.matchFormat) ? 2 : 4;
+        if (team.members.length >= maxTeamSize) {
+          throw new Error('This team is already full');
+        }
+        team.members.push({
+          id: id('mem'),
+          userId: user.id,
+          inGameName: String(inGameName).trim(),
+          inGameId: String(inGameId).trim(),
+          role: 'member',
+        });
+        teamId = team.id;
+      } else if (teamName && String(teamName).trim().length >= 2) {
+        const cleanTeam = String(teamName).trim().slice(0, 32);
+        if (
+          db.teams.some(
+            (tm) =>
+              tm.tournamentId === tournamentId &&
+              tm.teamName.toLowerCase() === cleanTeam.toLowerCase()
+          )
+        ) {
+          throw new Error('Team name already exists in this tournament');
+        }
+
+        const sanitizedExtraMembers = (Array.isArray(members) ? members : [])
+          .filter((m) => m?.inGameName && m?.inGameId)
+          .slice(0, 3)
+          .map((m) => ({
+            id: id('mem'),
+            userId: null,
+            inGameName: String(m.inGameName).trim(),
+            inGameId: String(m.inGameId).trim(),
+            role: 'member',
+          }));
+
+        const team = {
+          id: id('team'),
+          tournamentId,
+          gameSlug: trn.gameSlug,
+          teamName: cleanTeam,
+          captainId: user.id,
+          inviteCode: inviteCode(),
+          members: [
+            {
+              id: id('mem'),
+              userId: user.id,
+              inGameName: String(inGameName).trim(),
+              inGameId: String(inGameId).trim(),
+              role: 'captain',
+            },
+            ...sanitizedExtraMembers,
+          ],
+          createdAt: new Date().toISOString(),
+        };
+        db.teams.push(team);
+        teamId = team.id;
+      }
+    }
+
+    const registration = {
+      id: id('reg'),
+      tournamentId,
+      gameSlug: trn.gameSlug,
+      userId: user.id,
+      teamId,
+      inGameName: String(inGameName).trim(),
+      inGameId: String(inGameId).trim(),
+      status: 'registered',
+      registeredAt: new Date().toISOString(),
+    };
+
+    db.registrations.push(registration);
+    db.notifications.unshift({
+      id: id('ntf'),
+      userId: user.id,
+      gameSlug: trn.gameSlug,
+      title: `Registered: ${trn.name}`,
+      message: `Your registration (${trn.matchFormat}) is confirmed. Room credentials will unlock at release time.`,
+      isRead: false,
+      createdAt: new Date().toISOString(),
+    });
+    store.save();
+
+    return {
+      registration,
+      tournament: enrichTournament(trn, user),
+    };
+  }
+
+  function addTeamMember(user, teamId, { inGameName, inGameId }) {
+    const db = store.getState();
+    const team = db.teams.find((t) => t.id === teamId);
+    if (!team) throw new Error('Team not found');
+    if (team.captainId !== user.id && user.role !== 'admin') {
+      throw new Error('Only team captain or admin can manage team members');
+    }
+    if (!inGameName || !inGameId) throw new Error('Member IGN and In-Game ID required');
+    const trn = db.arenaTournaments.find((t) => t.id === team.tournamentId);
+    const maxTeamSize = trn && /duo/i.test(trn.matchFormat) ? 2 : 4;
+    if (team.members.length >= maxTeamSize) {
+      throw new Error(`Team limit (${maxTeamSize}) reached`);
+    }
+    team.members.push({
+      id: id('mem'),
+      userId: null,
+      inGameName: String(inGameName).trim(),
+      inGameId: String(inGameId).trim(),
+      role: 'member',
+    });
+    store.save();
+    return team;
+  }
+
+  function removeTeamMember(user, teamId, memberId) {
+    const db = store.getState();
+    const team = db.teams.find((t) => t.id === teamId);
+    if (!team) throw new Error('Team not found');
+    if (team.captainId !== user.id && user.role !== 'admin') {
+      throw new Error('Only team captain or admin can remove members');
+    }
+    team.members = team.members.filter((m) => m.id !== memberId || m.role === 'captain');
+    store.save();
+    return team;
+  }
+
+  // --- ROOM MANAGEMENT ---
+  function createMatchRoom(adminUser, payload) {
+    const {
+      tournamentId,
+      roomName,
+      roomCodeId,
+      roomPassword,
+      mapName = 'Bermuda',
+      releaseAt,
+      isReleased = false,
+      assignedUserIds = [],
+    } = payload || {};
+
+    const db = store.getState();
+    const trn = db.arenaTournaments.find((t) => t.id === tournamentId);
+    if (!trn) throw new Error('Tournament not found');
+    if (!roomCodeId || !roomPassword) throw new Error('Room ID and password are required');
+
+    const regUsers = db.registrations
+      .filter((r) => r.tournamentId === tournamentId && r.status !== 'cancelled')
+      .map((r) => r.userId);
+
+    const room = {
+      id: id('rm'),
+      tournamentId,
+      gameSlug: trn.gameSlug,
+      roomName: String(roomName || `${trn.name} Room`).trim(),
+      roomCodeId: String(roomCodeId).trim(),
+      roomPassword: String(roomPassword).trim(),
+      mapName: String(mapName).trim(),
+      releaseAt: releaseAt || new Date().toISOString(),
+      isReleased: Boolean(isReleased),
+      assignedUserIds: assignedUserIds.length > 0 ? assignedUserIds : regUsers,
+      status: isReleased ? 'released' : 'scheduled',
+      createdAt: new Date().toISOString(),
+    };
+
+    db.matchRooms.unshift(room);
+    if (room.isReleased) {
+      for (const uid of room.assignedUserIds) {
+        db.notifications.unshift({
+          id: id('ntf'),
+          userId: uid,
+          gameSlug: trn.gameSlug,
+          title: `Room Released: ${trn.name}`,
+          message: `${room.roomName} is open! View your Room ID & Password inside ${trn.gameSlug.toUpperCase()}.`,
+          isRead: false,
+          createdAt: new Date().toISOString(),
+        });
+      }
+    }
+    logAdmin(adminUser.id, 'CREATE_MATCH_ROOM', 'match_room', room.id, {
+      tournamentId,
+      roomName: room.roomName,
+      isReleased: room.isReleased,
+    });
+    store.save();
+    return room;
+  }
+
+  function releaseMatchRoom(adminUser, roomId, releaseFlag = true) {
+    const db = store.getState();
+    const room = db.matchRooms.find((r) => r.id === roomId);
+    if (!room) throw new Error('Room not found');
+    room.isReleased = Boolean(releaseFlag);
+    room.status = room.isReleased ? 'released' : 'scheduled';
+    if (room.isReleased) {
+      room.releaseAt = new Date().toISOString();
+      const trn = db.arenaTournaments.find((t) => t.id === room.tournamentId);
+      const targets =
+        room.assignedUserIds.length > 0
+          ? room.assignedUserIds
+          : db.registrations
+              .filter((r) => r.tournamentId === room.tournamentId)
+              .map((r) => r.userId);
+      for (const uid of targets) {
+        db.notifications.unshift({
+          id: id('ntf'),
+          userId: uid,
+          gameSlug: room.gameSlug,
+          title: `Room Credentials Released`,
+          message: `Room ID & Password for ${trn?.name || room.roomName} are now unlocked.`,
+          isRead: false,
+          createdAt: new Date().toISOString(),
+        });
+      }
+    }
+    logAdmin(adminUser.id, 'RELEASE_MATCH_ROOM', 'match_room', room.id, {
+      isReleased: room.isReleased,
+    });
+    store.save();
+    return room;
+  }
+
+  // --- RESULT SUBMISSION & ADMIN VERIFICATION ---
+  function computePoints(trn, placement, kills) {
+    const perKill = Number(trn?.scoringRules?.pointsPerKill ?? 10);
+    const table = trn?.scoringRules?.placementPoints || { 1: 100, 2: 75, 3: 55, 4: 40, 5: 30 };
+    const placementPoints = Number(table[String(placement)] ?? Math.max(0, 25 - placement * 2));
+    const killPoints = Math.max(0, Number(kills || 0)) * perKill;
+    return {
+      placementPoints,
+      killPoints,
+      totalPoints: placementPoints + killPoints,
+    };
+  }
+
+  function submitMatchResult(actorUser, payload) {
+    const { tournamentId, userId, placement, kills = 0 } = payload || {};
+    const db = store.getState();
+    const trn = db.arenaTournaments.find((t) => t.id === tournamentId);
+    if (!trn) throw new Error('Tournament not found');
+
+    const targetUserId = actorUser.role === 'admin' && userId ? userId : actorUser.id;
+    const isReg = db.registrations.some(
+      (r) => r.tournamentId === tournamentId && r.userId === targetUserId
+    );
+    if (!isReg && actorUser.role !== 'admin') {
+      throw new Error('Only registered players can submit results for this tournament');
+    }
+
+    const pNum = Number(placement);
+    const kNum = Number(kills);
+    if (!Number.isInteger(pNum) || pNum < 1) throw new Error('Valid placement (>=1) required');
+    if (!Number.isInteger(kNum) || kNum < 0) throw new Error('Valid kills (>=0) required');
+
+    const pts = computePoints(trn, pNum, kNum);
+    const existing = db.matchResults.find(
+      (r) => r.tournamentId === tournamentId && r.userId === targetUserId
+    );
+
+    if (existing) {
+      if (existing.verified && actorUser.role !== 'admin') {
+        throw new Error('Verified results cannot be modified by players');
+      }
+      existing.placement = pNum;
+      existing.kills = kNum;
+      existing.placementPoints = pts.placementPoints;
+      existing.killPoints = pts.killPoints;
+      existing.totalPoints = pts.totalPoints;
+      existing.submittedAt = new Date().toISOString();
+      store.save();
+      return existing;
+    }
+
+    const reg = db.registrations.find(
+      (r) => r.tournamentId === tournamentId && r.userId === targetUserId
+    );
+
+    const record = {
+      id: id('res'),
+      matchId: `m_${tournamentId}`,
+      tournamentId,
+      gameSlug: trn.gameSlug,
+      userId: targetUserId,
+      teamId: reg?.teamId || null,
+      placement: pNum,
+      kills: kNum,
+      placementPoints: pts.placementPoints,
+      killPoints: pts.killPoints,
+      totalPoints: pts.totalPoints,
+      verified: false,
+      verifiedBy: null,
+      submittedAt: new Date().toISOString(),
+      verifiedAt: null,
+    };
+
+    db.matchResults.unshift(record);
+    store.save();
+    return record;
+  }
+
+  function verifyMatchResult(adminUser, resultId, approve = true) {
+    const db = store.getState();
+    const res = db.matchResults.find((r) => r.id === resultId);
+    if (!res) throw new Error('Match result not found');
+
+    const trn = db.arenaTournaments.find((t) => t.id === res.tournamentId);
+    const wasVerified = res.verified;
+    res.verified = Boolean(approve);
+    res.verifiedBy = adminUser.id;
+    res.verifiedAt = new Date().toISOString();
+
+    if (res.verified && !wasVerified) {
+      const player = db.users.find((u) => u.id === res.userId);
+      const reward = res.placement === 1 ? trn?.rewardPoints || 100 : Math.round(res.totalPoints / 2);
+      if (player) {
+        player.arenaCoins = (player.arenaCoins ?? 200) + reward;
+        if (res.placement === 1) {
+          player.trophies = (player.trophies ?? 0) + 1;
+        }
+      }
+      db.coinTransactions.unshift({
+        id: id('coin'),
+        userId: res.userId,
+        title: `${trn?.name || res.gameSlug.toUpperCase()} Verified Placement #${res.placement}`,
+        amount: reward,
+        type: 'tournament_reward',
+        createdAt: new Date().toISOString(),
+      });
+      db.notifications.unshift({
+        id: id('ntf'),
+        userId: res.userId,
+        gameSlug: res.gameSlug,
+        title: `Result Verified: #${res.placement} (${res.totalPoints} pts)`,
+        message: `You earned +${reward} virtual Arena Points in ${trn?.name || 'Tournament'}.`,
+        isRead: false,
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    logAdmin(adminUser.id, 'VERIFY_MATCH_RESULT', 'match_result', res.id, {
+      tournamentId: res.tournamentId,
+      userId: res.userId,
+      totalPoints: res.totalPoints,
+      verified: res.verified,
+    });
+    store.save();
+    return res;
+  }
+
+  // --- COMMON LEADERBOARD (Overall, Free Fire, BGMI, Ludo + Timeframe) ---
+  function getLeaderboard({ game = 'overall', period = 'all-time' } = {}) {
+    const db = store.getState();
+    const now = Date.now();
+    const periodMs = {
+      daily: 24 * 3600 * 1000,
+      weekly: 7 * 24 * 3600 * 1000,
+      monthly: 30 * 24 * 3600 * 1000,
+      'all-time': Infinity,
+    }[period] ?? Infinity;
+
+    const withinPeriod = (iso) => {
+      if (periodMs === Infinity || !iso) return true;
+      return now - new Date(iso).getTime() <= periodMs;
+    };
+
+    const rows = db.users
+      .filter((u) => u.role !== 'admin')
+      .map((u) => {
+        // Free Fire & BGMI verified results
+        const ffResults = db.matchResults.filter(
+          (r) =>
+            r.verified &&
+            r.userId === u.id &&
+            r.gameSlug === 'free-fire' &&
+            withinPeriod(r.verifiedAt || r.submittedAt)
+        );
+        const bgmiResults = db.matchResults.filter(
+          (r) =>
+            r.verified &&
+            r.userId === u.id &&
+            r.gameSlug === 'bgmi' &&
+            withinPeriod(r.verifiedAt || r.submittedAt)
+        );
+
+        // Ludo verified matches
+        const ludoMatches = (db.matchHistory || []).filter(
+          (h) =>
+            h.players.some((p) => p.userId === u.id) &&
+            withinPeriod(h.finishedAt || h.createdAt)
+        );
+        const ludoWins = ludoMatches.filter((h) => h.winnerId === u.id).length;
+        const ludoStat = db.stats[u.id];
+        const ludoPoints =
+          period === 'all-time' && ludoStat
+            ? ludoStat.wins * 100 + ludoStat.tokensCaptured * 10
+            : ludoWins * 100 + (ludoMatches.length - ludoWins) * 20;
+        const ludoPlayed =
+          period === 'all-time' && ludoStat
+            ? Math.max(ludoMatches.length, ludoStat.matchesPlayed)
+            : ludoMatches.length;
+        const ludoWinTotal =
+          period === 'all-time' && ludoStat
+            ? Math.max(ludoWins, ludoStat.wins)
+            : ludoWins;
+
+        const ffPoints = ffResults.reduce((s, r) => s + r.totalPoints, 0);
+        const ffWins = ffResults.filter((r) => r.placement === 1).length;
+        const bgmiPoints = bgmiResults.reduce((s, r) => s + r.totalPoints, 0);
+        const bgmiWins = bgmiResults.filter((r) => r.placement === 1).length;
+
+        let matchesPlayed = 0;
+        let wins = 0;
+        let totalPoints = 0;
+
+        if (game === 'free-fire') {
+          matchesPlayed = ffResults.length;
+          wins = ffWins;
+          totalPoints = ffPoints;
+        } else if (game === 'bgmi') {
+          matchesPlayed = bgmiResults.length;
+          wins = bgmiWins;
+          totalPoints = bgmiPoints;
+        } else if (game === 'ludo') {
+          matchesPlayed = ludoPlayed;
+          wins = ludoWinTotal;
+          totalPoints = ludoPoints;
+        } else {
+          matchesPlayed = ffResults.length + bgmiResults.length + ludoPlayed;
+          wins = ffWins + bgmiWins + ludoWinTotal;
+          totalPoints = ffPoints + bgmiPoints + ludoPoints;
+        }
+
+        return {
+          ...ludoService.sanitizeUser(u),
+          matchesPlayed,
+          wins,
+          totalPoints,
+        };
+      })
+      .sort((a, b) => b.totalPoints - a.totalPoints || b.wins - a.wins || b.eloRating - a.eloRating);
+
+    return rows.map((row, idx) => ({ ...row, rank: idx + 1 }));
+  }
+
+  // --- PLAYER CONTESTS & NOTIFICATIONS ---
+  function getPlayerDashboard(user) {
+    const db = store.getState();
+    const myRegs = db.registrations.filter(
+      (r) => r.userId === user.id && r.status !== 'cancelled'
+    );
+    const myTrnIds = new Set(myRegs.map((r) => r.tournamentId));
+
+    const ludoActive = ludoService.getUserActiveMatches(user.id);
+    const ludoStats = ludoService.getStatsAndHistory(user.id);
+
+    const ffBgmiOngoing = db.arenaTournaments
+      .filter((t) => t.status === 'ongoing' && myTrnIds.has(t.id))
+      .map((t) => ({
+        kind: 'tournament',
+        gameSlug: t.gameSlug,
+        id: t.id,
+        title: t.name,
+        subtitle: `${t.matchFormat} • Live`,
+        to: `/games/${t.gameSlug}`,
+      }));
+
+    const ffBgmiUpcoming = db.arenaTournaments
+      .filter(
+        (t) =>
+          ['published', 'registration_open', 'registration_closed', 'upcoming'].includes(t.status) &&
+          myTrnIds.has(t.id)
+      )
+      .map((t) => ({
+        kind: 'tournament',
+        gameSlug: t.gameSlug,
+        id: t.id,
+        title: t.name,
+        subtitle: `${t.startDate} ${t.startTime} • ${t.matchFormat}`,
+        to: `/games/${t.gameSlug}`,
+      }));
+
+    const ffBgmiResults = db.matchResults
+      .filter((r) => r.userId === user.id && r.verified)
+      .map((r) => {
+        const trn = db.arenaTournaments.find((t) => t.id === r.tournamentId);
+        return {
+          kind: 'result',
+          gameSlug: r.gameSlug,
+          id: r.id,
+          title: `${trn?.name || r.gameSlug.toUpperCase()} • #${r.placement}`,
+          subtitle: `${r.kills} Kills • ${r.totalPoints} pts`,
+          to: `/games/${r.gameSlug}`,
+        };
+      });
+
+    const notifications = db.notifications
+      .filter((n) => n.userId === null || n.userId === user.id)
+      .slice(0, 25);
+
+    const banners = db.banners.filter((b) => b.isActive);
+    const announcements = db.announcements.filter((a) => a.isActive);
+
+    return {
+      user: ludoService.sanitizeUser(user),
+      games: getGameStatsSummary(),
+      banners,
+      announcements,
+      notifications,
+      unreadCount: notifications.filter((n) => !n.isRead).length,
+      contests: {
+        ongoing: [
+          ...ludoActive.map((m) => ({
+            kind: 'match',
+            gameSlug: 'ludo',
+            id: m.id,
+            title: `Live Ludo ${m.mode.toUpperCase()} (${m.matchType})`,
+            subtitle: `Turn #${m.turnNumber}`,
+            to: `/games/ludo/play/${m.id}`,
+          })),
+          ...ffBgmiOngoing,
+        ],
+        upcoming: ffBgmiUpcoming,
+        result: [
+          ...ludoStats.history.slice(0, 10).map((h) => ({
+            kind: 'match',
+            gameSlug: 'ludo',
+            id: h.matchId,
+            title: `Ludo ${h.mode.toUpperCase()} • ${
+              h.winnerId === user.id ? 'Victory (+50 Coins)' : 'Completed'
+            }`,
+            subtitle: `Winner: ${h.winnerName} • ${h.totalTurns} turns`,
+            to: `/games/ludo/play/${h.matchId}`,
+          })),
+          ...ffBgmiResults,
+        ],
+      },
+      registrations: myRegs.map((r) => ({
+        ...r,
+        tournament: db.arenaTournaments.find((t) => t.id === r.tournamentId) || null,
+      })),
+      coinTransactions: (db.coinTransactions || []).filter((tx) => tx.userId === user.id).slice(0, 30),
+    };
+  }
+
+  function markNotificationsRead(userId) {
+    const db = store.getState();
+    for (const n of db.notifications) {
+      if (n.userId === userId) n.isRead = true;
+    }
+    store.save();
+    return { ok: true };
+  }
+
+  // --- ADMIN OVERVIEW & CMS ---
+  function getAdminOverview() {
+    const db = store.getState();
+    return {
+      games: getGameStatsSummary(),
+      players: db.users.map((u) => ({
+        ...ludoService.sanitizeUser(u),
+        stats: db.stats[u.id] || null,
+      })),
+      tournaments: db.arenaTournaments.map((t) => enrichTournament(t, { role: 'admin' })),
+      ludoTournaments: db.tournaments,
+      ludoMatches: db.matches.slice(0, 50),
+      registrations: db.registrations.map((r) => ({
+        ...r,
+        player: getUserPublic(r.userId),
+        tournamentName:
+          db.arenaTournaments.find((t) => t.id === r.tournamentId)?.name || r.tournamentId,
+      })),
+      rooms: db.matchRooms,
+      results: db.matchResults.map((r) => ({
+        ...r,
+        player: getUserPublic(r.userId),
+        tournamentName:
+          db.arenaTournaments.find((t) => t.id === r.tournamentId)?.name || r.tournamentId,
+      })),
+      banners: db.banners,
+      announcements: db.announcements,
+      notifications: db.notifications.slice(0, 40),
+      adminLogs: db.adminLogs.slice(0, 60),
+    };
+  }
+
+  function createBanner(adminUser, payload) {
+    const db = store.getState();
+    const banner = {
+      id: id('bnr'),
+      gameSlug: payload.gameSlug || 'free-fire',
+      badge: String(payload.badge || 'TOURNAMENT').trim(),
+      title: String(payload.title || 'ESPORTS ARENA').trim(),
+      highlight: String(payload.highlight || '').trim(),
+      subtitle: String(payload.subtitle || '').trim(),
+      ctaLabel: String(payload.ctaLabel || 'Explore').trim(),
+      ctaRoute: String(payload.ctaRoute || '/').trim(),
+      gradient: payload.gradient || 'from-slate-900 via-blue-950 to-indigo-900',
+      isActive: true,
+    };
+    db.banners.unshift(banner);
+    logAdmin(adminUser.id, 'CREATE_BANNER', 'banner', banner.id, { title: banner.title });
+    store.save();
+    return banner;
+  }
+
+  function createAnnouncement(adminUser, payload) {
+    const db = store.getState();
+    const ann = {
+      id: id('ann'),
+      gameSlug: payload.gameSlug || null,
+      title: String(payload.title || 'Arena Update').trim(),
+      message: String(payload.message || '').trim(),
+      isActive: true,
+      createdAt: new Date().toISOString(),
+    };
+    db.announcements.unshift(ann);
+    logAdmin(adminUser.id, 'CREATE_ANNOUNCEMENT', 'announcement', ann.id, { title: ann.title });
+    store.save();
+    return ann;
+  }
+
+  function sendNotification(adminUser, payload) {
+    const db = store.getState();
+    const ntf = {
+      id: id('ntf'),
+      userId: payload.userId || null,
+      gameSlug: payload.gameSlug || null,
+      title: String(payload.title || 'Arena Notification').trim(),
+      message: String(payload.message || '').trim(),
+      isRead: false,
+      createdAt: new Date().toISOString(),
+    };
+    db.notifications.unshift(ntf);
+    logAdmin(adminUser.id, 'SEND_NOTIFICATION', 'notification', ntf.id, { title: ntf.title });
+    store.save();
+    return ntf;
+  }
+
+  function grantVirtualPoints(adminUser, { userId, amount, reason }) {
+    const db = store.getState();
+    const player = db.users.find((u) => u.id === userId);
+    if (!player) throw new Error('Player not found');
+    const pts = Number(amount);
+    if (!Number.isInteger(pts) || pts <= 0 || pts > 5000) {
+      throw new Error('Bonus amount must be between 1 and 5000 virtual points');
+    }
+    player.arenaCoins = (player.arenaCoins ?? 200) + pts;
+    db.coinTransactions.unshift({
+      id: id('coin'),
+      userId,
+      title: reason || 'Admin Skill Bonus Points',
+      amount: pts,
+      type: 'admin_grant',
+      createdAt: new Date().toISOString(),
+    });
+    logAdmin(adminUser.id, 'GRANT_VIRTUAL_POINTS', 'user', userId, { amount: pts, reason });
+    store.save();
+    return ludoService.sanitizeUser(player);
+  }
+
+  return {
+    getGameStatsSummary,
+    listTournaments,
+    getTournamentById,
+    createTournament,
+    updateTournament,
+    registerForTournament,
+    addTeamMember,
+    removeTeamMember,
+    createMatchRoom,
+    releaseMatchRoom,
+    submitMatchResult,
+    verifyMatchResult,
+    getLeaderboard,
+    getPlayerDashboard,
+    markNotificationsRead,
+    getAdminOverview,
+    createBanner,
+    createAnnouncement,
+    sendNotification,
+    grantVirtualPoints,
+  };
+}

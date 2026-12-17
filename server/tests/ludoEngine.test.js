@@ -7,7 +7,7 @@ import {
   applyDiceRoll,
   applyTokenMove,
   SAFE_TRACK_INDICES,
-} from '../../shared/ludoEngine.js';
+} from '../../shared/ludoEngine.ts';
 
 function makeMatch(mode = '2p') {
   const players =

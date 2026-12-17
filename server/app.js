@@ -14,6 +14,7 @@ import {
 } from './auth.js';
 import { createStore } from './store.js';
 import { createLudoService } from './ludoService.js';
+import { createTournamentService, GAME_FORMATS } from './tournamentService.js';
 
 export function createArenaServer({ dataFilePath, enableTimer = true } = {}) {
   const store = createStore(dataFilePath);
@@ -51,6 +52,7 @@ export function createArenaServer({ dataFilePath, enableTimer = true } = {}) {
   };
 
   const ludoService = createLudoService(store, broadcaster);
+  const tournamentService = createTournamentService(store, ludoService, broadcaster);
 
   wss.on('connection', (ws, req) => {
     const url = new URL(req.url || '/', 'http://localhost');
@@ -119,6 +121,17 @@ export function createArenaServer({ dataFilePath, enableTimer = true } = {}) {
     });
   });
 
+  function optionalAuth(req, res, next) {
+    const token = extractBearerToken(req);
+    const payload = verifyToken(token);
+    if (payload?.userId) {
+      const db = store.getState();
+      const user = db.users.find((u) => u.id === payload.userId);
+      if (user) req.user = user;
+    }
+    next();
+  }
+
   function requireAuth(req, res, next) {
     const token = extractBearerToken(req);
     const payload = verifyToken(token);
@@ -134,9 +147,16 @@ export function createArenaServer({ dataFilePath, enableTimer = true } = {}) {
     next();
   }
 
+  function requireAdmin(req, res, next) {
+    if (!req.user || req.user.role !== 'admin') {
+      return res.status(403).json({ error: 'Admin authorization required' });
+    }
+    next();
+  }
+
   // Healthcheck
   app.get('/api/health', (req, res) => {
-    res.json({ ok: true, service: 'esports-arena-ludo', now: new Date().toISOString() });
+    res.json({ ok: true, service: 'esports-arena-multi-game', now: new Date().toISOString() });
   });
 
   // --- AUTH ROUTES ---
@@ -144,7 +164,9 @@ export function createArenaServer({ dataFilePath, enableTimer = true } = {}) {
     const db = store.getState();
     const demos = db.users
       .filter((u) =>
-        ['alpha_striker', 'nova_queen', 'crimson_ace', 'cyber_wolf'].includes(u.username)
+        ['arena_admin', 'alpha_striker', 'nova_queen', 'crimson_ace', 'cyber_wolf'].includes(
+          u.username
+        )
       )
       .map(ludoService.sanitizeUser);
     res.json({ accounts: demos });
@@ -177,7 +199,9 @@ export function createArenaServer({ dataFilePath, enableTimer = true } = {}) {
         avatarColor: palette[crypto.randomInt(0, palette.length)],
         passwordHash: hashPassword(String(password)),
         eloRating: 1000,
+        arenaCoins: 200,
         trophies: 0,
+        lastDailyClaimAt: null,
         createdAt: now,
       };
       db.users.push(newUser);
@@ -216,6 +240,63 @@ export function createArenaServer({ dataFilePath, enableTimer = true } = {}) {
   });
 
   app.get('/api/auth/me', requireAuth, (req, res) => {
+    res.json({ user: ludoService.sanitizeUser(req.user) });
+  });
+
+  // --- ESPORTS ARENA PUBLIC & PLAYER DASHBOARD ENDPOINTS ---
+  app.get('/api/arena/home', optionalAuth, (req, res) => {
+    const db = store.getState();
+    res.json({
+      games: tournamentService.getGameStatsSummary(),
+      banners: db.banners.filter((b) => b.isActive),
+      announcements: db.announcements.filter((a) => a.isActive),
+      featuredTournaments: tournamentService.listTournaments({ viewerUser: req.user }).slice(0, 9),
+    });
+  });
+
+  app.get('/api/arena/dashboard', requireAuth, (req, res) => {
+    res.json(tournamentService.getPlayerDashboard(req.user));
+  });
+
+  app.post('/api/arena/notifications/read', requireAuth, (req, res) => {
+    res.json(tournamentService.markNotificationsRead(req.user.id));
+  });
+
+  app.get('/api/arena/leaderboard', (req, res) => {
+    const game = String(req.query.game || 'overall');
+    const period = String(req.query.period || 'all-time');
+    res.json({ leaderboard: tournamentService.getLeaderboard({ game, period }) });
+  });
+
+  app.post('/api/arena/claim-daily-coins', requireAuth, (req, res) => {
+    const db = store.getState();
+    const today = new Date().toISOString().slice(0, 10);
+    if (req.user.lastDailyClaimAt && req.user.lastDailyClaimAt.slice(0, 10) === today) {
+      return res.status(400).json({ error: 'Daily bonus already claimed today! Come back tomorrow.' });
+    }
+    const now = new Date().toISOString();
+    req.user.arenaCoins = (req.user.arenaCoins ?? 200) + 100;
+    req.user.lastDailyClaimAt = now;
+    if (!db.coinTransactions) db.coinTransactions = [];
+    db.coinTransactions.unshift({
+      id: `coin_${crypto.randomBytes(6).toString('hex')}`,
+      userId: req.user.id,
+      title: 'Daily Arena Check-In Bonus',
+      amount: 100,
+      type: 'bonus',
+      createdAt: now,
+    });
+    store.save();
+    res.json({ user: ludoService.sanitizeUser(req.user), claimed: 100 });
+  });
+
+  app.patch('/api/arena/profile', requireAuth, (req, res) => {
+    const name = String(req.body?.displayName || '').trim().slice(0, 32);
+    if (name.length < 2) {
+      return res.status(400).json({ error: 'Display name must be at least 2 characters' });
+    }
+    req.user.displayName = name;
+    store.save();
     res.json({ user: ludoService.sanitizeUser(req.user) });
   });
 
@@ -378,6 +459,182 @@ export function createArenaServer({ dataFilePath, enableTimer = true } = {}) {
         req.params.tMatchId
       );
       res.json(result);
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.get('/api/ludo/history', requireAuth, (req, res) => {
+    res.json(ludoService.getLudoHistory(req.user.id));
+  });
+
+  // --- COMMON TOURNAMENT SYSTEM (FREE FIRE, BGMI, LUDO) ---
+  app.get('/api/tournaments', optionalAuth, (req, res) => {
+    const gameSlug = req.query.game || undefined;
+    const status = req.query.status || undefined;
+    const format = req.query.format || undefined;
+    res.json({
+      tournaments: tournamentService.listTournaments({
+        gameSlug,
+        status,
+        format,
+        includeDraft: req.user?.role === 'admin',
+        viewerUser: req.user,
+      }),
+      formats: GAME_FORMATS,
+    });
+  });
+
+  app.get('/api/tournaments/:id', optionalAuth, (req, res) => {
+    const trn = tournamentService.getTournamentById(req.params.id, req.user);
+    if (!trn) return res.status(404).json({ error: 'Tournament not found' });
+    res.json({ tournament: trn });
+  });
+
+  app.post('/api/tournaments/:id/register', requireAuth, (req, res) => {
+    try {
+      const result = tournamentService.registerForTournament(
+        req.user,
+        req.params.id,
+        req.body || {}
+      );
+      res.status(201).json(result);
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/teams/:teamId/members', requireAuth, (req, res) => {
+    try {
+      const team = tournamentService.addTeamMember(
+        req.user,
+        req.params.teamId,
+        req.body || {}
+      );
+      res.status(201).json({ team });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.delete('/api/teams/:teamId/members/:memberId', requireAuth, (req, res) => {
+    try {
+      const team = tournamentService.removeTeamMember(
+        req.user,
+        req.params.teamId,
+        req.params.memberId
+      );
+      res.json({ team });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/tournaments/:id/results', requireAuth, (req, res) => {
+    try {
+      const result = tournamentService.submitMatchResult(req.user, {
+        ...(req.body || {}),
+        tournamentId: req.params.id,
+      });
+      res.status(201).json({ result });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  // --- ADMIN DASHBOARD API (Server-Side Admin Authorization) ---
+  app.get('/api/admin/overview', requireAuth, requireAdmin, (req, res) => {
+    res.json(tournamentService.getAdminOverview());
+  });
+
+  app.post('/api/admin/tournaments', requireAuth, requireAdmin, (req, res) => {
+    try {
+      const tournament = tournamentService.createTournament(req.user, req.body || {});
+      res.status(201).json({ tournament });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.patch('/api/admin/tournaments/:id', requireAuth, requireAdmin, (req, res) => {
+    try {
+      const tournament = tournamentService.updateTournament(
+        req.user,
+        req.params.id,
+        req.body || {}
+      );
+      res.json({ tournament });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/admin/rooms', requireAuth, requireAdmin, (req, res) => {
+    try {
+      const room = tournamentService.createMatchRoom(req.user, req.body || {});
+      res.status(201).json({ room });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/admin/rooms/:roomId/release', requireAuth, requireAdmin, (req, res) => {
+    try {
+      const room = tournamentService.releaseMatchRoom(
+        req.user,
+        req.params.roomId,
+        req.body?.release ?? true
+      );
+      res.json({ room });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/admin/results/:resultId/verify', requireAuth, requireAdmin, (req, res) => {
+    try {
+      const result = tournamentService.verifyMatchResult(
+        req.user,
+        req.params.resultId,
+        req.body?.approve ?? true
+      );
+      res.json({ result });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/admin/banners', requireAuth, requireAdmin, (req, res) => {
+    try {
+      const banner = tournamentService.createBanner(req.user, req.body || {});
+      res.status(201).json({ banner });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/admin/announcements', requireAuth, requireAdmin, (req, res) => {
+    try {
+      const announcement = tournamentService.createAnnouncement(req.user, req.body || {});
+      res.status(201).json({ announcement });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/admin/notifications', requireAuth, requireAdmin, (req, res) => {
+    try {
+      const notification = tournamentService.sendNotification(req.user, req.body || {});
+      res.status(201).json({ notification });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/admin/virtual-points', requireAuth, requireAdmin, (req, res) => {
+    try {
+      const player = tournamentService.grantVirtualPoints(req.user, req.body || {});
+      res.json({ player });
     } catch (err) {
       res.status(400).json({ error: err.message });
     }
