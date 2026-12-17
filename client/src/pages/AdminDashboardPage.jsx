@@ -79,11 +79,9 @@ export default function AdminDashboardPage() {
   const [roomPassword, setRoomPassword] = useState('');
   const [roomMap, setRoomMap] = useState('Bermuda');
   const [roomReleaseNow, setRoomReleaseNow] = useState(true);
-  const [roomAssignmentMode, setRoomAssignmentMode] = useState('selected');
   const [roomSelectedUserIds, setRoomSelectedUserIds] = useState([]);
   const [roomPlayerSearch, setRoomPlayerSearch] = useState('');
   const [editingRoomId, setEditingRoomId] = useState(null);
-  const [editRoomMode, setEditRoomMode] = useState('selected');
   const [editRoomUserIds, setEditRoomUserIds] = useState([]);
 
   // CMS / Points forms
@@ -198,15 +196,14 @@ export default function AdminDashboardPage() {
           roomPassword,
           mapName: roomMap,
           isReleased: roomReleaseNow,
-          assignmentMode: roomAssignmentMode,
-          assignedUserIds: roomAssignmentMode === 'selected' ? roomSelectedUserIds : [],
+          assignedUserIds: roomSelectedUserIds,
         },
       });
       setRoomName('');
       setRoomCodeId('');
       setRoomPassword('');
       setRoomSelectedUserIds([]);
-      setNotice('Match room saved with selected player access!');
+      setNotice('Match room saved — visible ONLY to selected players!');
       await loadAdmin();
     } catch (err) {
       setError(err.message);
@@ -219,12 +216,11 @@ export default function AdminDashboardPage() {
       await apiRequest(`/api/admin/rooms/${roomId}/players`, {
         method: 'PATCH',
         body: {
-          assignmentMode: editRoomMode,
-          assignedUserIds: editRoomMode === 'selected' ? editRoomUserIds : [],
+          assignedUserIds: editRoomUserIds,
         },
       });
       setEditingRoomId(null);
-      setNotice('Room player selection updated!');
+      setNotice('Selected room players updated!');
       await loadAdmin();
     } catch (err) {
       setError(err.message);
@@ -876,159 +872,107 @@ export default function AdminDashboardPage() {
                   </label>
                 </div>
 
-                {/* Choose Registered or Website Players Who Can View ID & Password */}
+                {/* Strict Admin-Selected Players Access */}
                 <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <div className="text-xs font-black text-slate-900">
-                        Who Can View Room ID &amp; Password?
+                        Choose Players Who Can View ID &amp; Password ({roomSelectedUserIds.length} Selected)
                       </div>
-                      <div className="text-[11px] text-slate-500">
-                        Select specific registered players or search any user account (auto-registers selected users).
+                      <div className="text-[11px] text-slate-600">
+                        Room ID &amp; Password stays strictly hidden from everyone else (registered or logged-in) unless checked here.
                       </div>
-                    </div>
-                    <div className="flex gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setRoomAssignmentMode('selected')}
-                        className={`rounded-lg px-3 py-1 text-[11px] font-black transition ${
-                          roomAssignmentMode === 'selected'
-                            ? 'bg-blue-600 text-white'
-                            : 'border border-slate-200 bg-white text-slate-600'
-                        }`}
-                      >
-                        Only Selected ({roomSelectedUserIds.length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setRoomAssignmentMode('all')}
-                        className={`rounded-lg px-3 py-1 text-[11px] font-black transition ${
-                          roomAssignmentMode === 'all'
-                            ? 'bg-emerald-600 text-white'
-                            : 'border border-slate-200 bg-white text-slate-600'
-                        }`}
-                      >
-                        All Registered ({activeRegs.length})
-                      </button>
                     </div>
                   </div>
 
-                  {roomAssignmentMode === 'selected' ? (
-                    <div className="mt-3 space-y-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <input
-                          type="text"
-                          value={roomPlayerSearch}
-                          onChange={(e) => setRoomPlayerSearch(e.target.value)}
-                          placeholder="Search player name / @username / UID..."
-                          className="min-w-[160px] flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setRoomSelectedUserIds(candidatePlayers.map((c) => c.userId))
-                          }
-                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
-                        >
-                          Select All
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setRoomSelectedUserIds(
-                              (activeRegs.length > 0 ? activeRegs : candidatePlayers)
-                                .slice(0, 12)
-                                .map((c) => c.userId)
-                            )
-                          }
-                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
-                        >
-                          First 12
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setRoomSelectedUserIds(
-                              (activeRegs.length > 0 ? activeRegs : candidatePlayers)
-                                .slice(0, 24)
-                                .map((c) => c.userId)
-                            )
-                          }
-                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
-                        >
-                          First 24
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setRoomSelectedUserIds([])}
-                          className="rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50"
-                        >
-                          Clear
-                        </button>
-                      </div>
+                  <div className="mt-3 space-y-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={roomPlayerSearch}
+                        onChange={(e) => setRoomPlayerSearch(e.target.value)}
+                        placeholder="Search player name / @username / UID..."
+                        className="min-w-[160px] flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRoomSelectedUserIds(activeRegs.map((c) => c.userId))
+                        }
+                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                      >
+                        Select Registered ({activeRegs.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRoomSelectedUserIds(
+                            (activeRegs.length > 0 ? activeRegs : candidatePlayers)
+                              .slice(0, 12)
+                              .map((c) => c.userId)
+                          )
+                        }
+                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                      >
+                        First 12
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRoomSelectedUserIds([])}
+                        className="rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50"
+                      >
+                        Clear
+                      </button>
+                    </div>
 
-                      {candidatePlayers.length === 0 ? (
-                        <p className="rounded-lg bg-white p-2.5 text-[11px] text-slate-500">
-                          No matching players found.
-                        </p>
-                      ) : (
-                        <div className="grid max-h-52 gap-1.5 overflow-y-auto sm:grid-cols-2">
-                          {candidatePlayers.map((cand) => {
-                            const checked = roomSelectedUserIds.includes(cand.userId);
-                            return (
-                              <label
-                                key={cand.userId}
-                                className={`flex cursor-pointer items-center justify-between rounded-lg border px-2.5 py-1.5 text-xs ${
-                                  checked
-                                    ? 'border-blue-500 bg-blue-50'
-                                    : 'border-slate-200 bg-white'
-                                }`}
-                              >
-                                <div className="flex min-w-0 items-center gap-2">
-                                  <input
-                                    type="checkbox"
-                                    checked={checked}
-                                    onChange={() => toggleRoomPlayer(cand.userId)}
-                                    className="accent-blue-600"
-                                  />
-                                  <div className="min-w-0">
-                                    <div className="flex items-center gap-1.5 font-bold text-slate-900">
-                                      <span className="truncate">{cand.primaryName}</span>
-                                      <span
-                                        className={`shrink-0 rounded px-1 py-0.5 text-[9px] font-black ${
-                                          cand.isRegistered
-                                            ? 'bg-emerald-100 text-emerald-700'
-                                            : 'bg-slate-100 text-slate-600'
-                                        }`}
-                                      >
-                                        {cand.isRegistered ? 'REGISTERED' : 'USER'}
-                                      </span>
-                                    </div>
-                                    <div className="truncate text-[10px] text-slate-500">
-                                      {cand.subText}
-                                    </div>
+                    {candidatePlayers.length === 0 ? (
+                      <p className="rounded-lg bg-white p-2.5 text-[11px] text-slate-500">
+                        No matching players found.
+                      </p>
+                    ) : (
+                      <div className="grid max-h-52 gap-1.5 overflow-y-auto sm:grid-cols-2">
+                        {candidatePlayers.map((cand) => {
+                          const checked = roomSelectedUserIds.includes(cand.userId);
+                          return (
+                            <label
+                              key={cand.userId}
+                              className={`flex cursor-pointer items-center justify-between rounded-lg border px-2.5 py-1.5 text-xs ${
+                                checked
+                                  ? 'border-blue-500 bg-blue-50'
+                                  : 'border-slate-200 bg-white'
+                              }`}
+                            >
+                              <div className="flex min-w-0 items-center gap-2">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleRoomPlayer(cand.userId)}
+                                  className="accent-blue-600"
+                                />
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5 font-bold text-slate-900">
+                                    <span className="truncate">{cand.primaryName}</span>
+                                    <span
+                                      className={`shrink-0 rounded px-1 py-0.5 text-[9px] font-black ${
+                                        cand.isRegistered
+                                          ? 'bg-emerald-100 text-emerald-700'
+                                          : 'bg-slate-100 text-slate-600'
+                                      }`}
+                                    >
+                                      {cand.isRegistered ? 'REGISTERED' : 'USER'}
+                                    </span>
+                                  </div>
+                                  <div className="truncate text-[10px] text-slate-500">
+                                    {cand.subText}
                                   </div>
                                 </div>
-                              </label>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
-                      <div className="font-black">
-                        All Registered Mode ({activeRegs.length} players currently registered)
+                              </div>
+                            </label>
+                          );
+                        })}
                       </div>
-                      <p className="mt-0.5 text-[11px] text-emerald-700">
-                        {activeRegs.length > 0
-                          ? `Every registered player (${activeRegs
-                              .map((r) => r.inGameName || r.player?.displayName)
-                              .join(', ')}) will see Room ID & Password.`
-                          : 'No players have joined this tournament yet. Open registration or switch to "Only Selected" to pick specific user accounts.'}
-                      </p>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
 
                 <button
@@ -1046,8 +990,6 @@ export default function AdminDashboardPage() {
                     rm.tournamentId,
                     ''
                   );
-                  const mode =
-                    rm.assignmentMode || (rm.assignedUserIds?.length > 0 ? 'selected' : 'all');
                   const isEditing = editingRoomId === rm.id;
 
                   return (
@@ -1064,9 +1006,7 @@ export default function AdminDashboardPage() {
                             ID: {rm.roomCodeId} &bull; PASS: {rm.roomPassword}
                           </div>
                           <div className="mt-1 text-[11px] font-bold text-blue-700">
-                            {mode === 'selected'
-                              ? `Selected Players Only: ${rm.assignedUserIds?.length || 0} / ${roomRegs.length} registered`
-                              : `All Registered Players (${roomRegs.length})`}
+                            Strict Selected-Only: {rm.assignedUserIds?.length || 0} / {roomRegs.length} players allowed (Hidden from others)
                           </div>
                         </div>
 
@@ -1078,7 +1018,6 @@ export default function AdminDashboardPage() {
                                 setEditingRoomId(null);
                               } else {
                                 setEditingRoomId(rm.id);
-                                setEditRoomMode(mode);
                                 setEditRoomUserIds(rm.assignedUserIds || []);
                               }
                             }}
@@ -1102,30 +1041,9 @@ export default function AdminDashboardPage() {
                       {isEditing && (
                         <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => setEditRoomMode('selected')}
-                                className={`rounded-lg px-2.5 py-1 text-[11px] font-black ${
-                                  editRoomMode === 'selected'
-                                    ? 'bg-blue-600 text-white'
-                                    : 'bg-white text-slate-600'
-                                }`}
-                              >
-                                Only Selected ({editRoomUserIds.length})
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setEditRoomMode('all')}
-                                className={`rounded-lg px-2.5 py-1 text-[11px] font-black ${
-                                  editRoomMode === 'all'
-                                    ? 'bg-emerald-600 text-white'
-                                    : 'bg-white text-slate-600'
-                                }`}
-                              >
-                                All Registered ({roomRegs.length})
-                              </button>
-                            </div>
+                            <span className="text-[11px] font-black text-slate-800">
+                              Selected Players ({editRoomUserIds.length}) — Hidden from all others
+                            </span>
                             <button
                               type="button"
                               onClick={() => handleSaveRoomPlayers(rm.id)}
@@ -1135,57 +1053,51 @@ export default function AdminDashboardPage() {
                             </button>
                           </div>
 
-                          {editRoomMode === 'selected' ? (
-                            <div className="grid max-h-48 gap-1.5 overflow-y-auto sm:grid-cols-2">
-                              {editCandidates.map((cand) => {
-                                const checked = editRoomUserIds.includes(cand.userId);
-                                return (
-                                  <label
-                                    key={cand.userId}
-                                    className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${
-                                      checked
-                                        ? 'border-blue-500 bg-blue-50'
-                                        : 'border-slate-200 bg-white'
-                                    }`}
-                                  >
-                                    <input
-                                      type="checkbox"
-                                      checked={checked}
-                                      onChange={() =>
-                                        setEditRoomUserIds((prev) =>
-                                          prev.includes(cand.userId)
-                                            ? prev.filter((id) => id !== cand.userId)
-                                            : [...prev, cand.userId]
-                                        )
-                                      }
-                                      className="accent-blue-600"
-                                    />
-                                    <div className="min-w-0 flex-1">
-                                      <div className="flex items-center gap-1 font-bold text-slate-800">
-                                        <span className="truncate">{cand.primaryName}</span>
-                                        <span
-                                          className={`rounded px-1 text-[9px] font-black ${
-                                            cand.isRegistered
-                                              ? 'bg-emerald-100 text-emerald-700'
-                                              : 'bg-slate-100 text-slate-600'
-                                          }`}
-                                        >
-                                          {cand.isRegistered ? 'REG' : 'USER'}
-                                        </span>
-                                      </div>
-                                      <div className="truncate text-[10px] text-slate-500">
-                                        {cand.subText}
-                                      </div>
+                          <div className="grid max-h-48 gap-1.5 overflow-y-auto sm:grid-cols-2">
+                            {editCandidates.map((cand) => {
+                              const checked = editRoomUserIds.includes(cand.userId);
+                              return (
+                                <label
+                                  key={cand.userId}
+                                  className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${
+                                    checked
+                                      ? 'border-blue-500 bg-blue-50'
+                                      : 'border-slate-200 bg-white'
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() =>
+                                      setEditRoomUserIds((prev) =>
+                                        prev.includes(cand.userId)
+                                          ? prev.filter((id) => id !== cand.userId)
+                                          : [...prev, cand.userId]
+                                      )
+                                    }
+                                    className="accent-blue-600"
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-1 font-bold text-slate-800">
+                                      <span className="truncate">{cand.primaryName}</span>
+                                      <span
+                                        className={`rounded px-1 text-[9px] font-black ${
+                                          cand.isRegistered
+                                            ? 'bg-emerald-100 text-emerald-700'
+                                            : 'bg-slate-100 text-slate-600'
+                                        }`}
+                                      >
+                                        {cand.isRegistered ? 'REG' : 'USER'}
+                                      </span>
                                     </div>
-                                  </label>
-                                );
-                              })}
-                            </div>
-                          ) : (
-                            <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-2.5 text-[11px] font-semibold text-emerald-800">
-                              All Registered mode active ({roomRegs.length} players registered). Click &quot;Save Selected Players&quot; to apply.
-                            </div>
-                          )}
+                                    <div className="truncate text-[10px] text-slate-500">
+                                      {cand.subText}
+                                    </div>
+                                  </div>
+                                </label>
+                              );
+                            })}
+                          </div>
                         </div>
                       )}
                     </div>

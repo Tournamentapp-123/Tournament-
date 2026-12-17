@@ -429,42 +429,45 @@ test('Two separate player accounts: rooms, live WS gameplay, reconnection, match
     assert.equal(ffLockedView.data.tournament.rooms[0].credentialsVisible, false);
     assert.equal(ffLockedView.data.tournament.rooms[0].roomCodeId, null);
 
-    // Admin releases room -> Registered player sees Room ID & Password; unregistered does not
+    // Admin releases room with NO players selected yet -> still hidden from EVERYONE (registered u1, u2 & stranger p3)
     await api(baseUrl, `/api/admin/rooms/${ffRoom.data.room.id}/release`, {
       method: 'POST',
       token: adminToken,
       body: { release: true },
     });
-    const ffUnlockedView = await api(baseUrl, `/api/tournaments/${ffId}`, { token: t1 });
-    assert.equal(ffUnlockedView.data.tournament.rooms[0].credentialsVisible, true);
-    assert.equal(ffUnlockedView.data.tournament.rooms[0].roomCodeId, 'FF-999111');
+    const ffNoOneSelectedView = await api(baseUrl, `/api/tournaments/${ffId}`, { token: t1 });
+    assert.equal(ffNoOneSelectedView.data.tournament.rooms[0].credentialsVisible, false);
+    assert.equal(ffNoOneSelectedView.data.tournament.rooms[0].roomCodeId, null);
+    assert.equal(ffNoOneSelectedView.data.tournament.rooms[0].roomPassword, null);
 
-    const ffStrangerView = await api(baseUrl, `/api/tournaments/${ffId}`, {
-      token: p3Res.data.token,
-    });
-    assert.equal(ffStrangerView.data.tournament.rooms[0].credentialsVisible, false);
-    assert.equal(ffStrangerView.data.tournament.rooms[0].roomCodeId, null);
-
-    // Admin restricts room to ONLY selected registered player u1 -> registered player u2 must NOT see ID/pass
+    // Admin selects ONLY u1 -> u1 sees Room ID & Password; registered u2 & stranger p3 stay hidden
     const restrictRes = await api(baseUrl, `/api/admin/rooms/${ffRoom.data.room.id}/players`, {
       method: 'PATCH',
       token: adminToken,
-      body: { assignmentMode: 'selected', assignedUserIds: [u1.id] },
+      body: { assignedUserIds: [u1.id] },
     });
     assert.equal(restrictRes.status, 200);
     const ffU1View = await api(baseUrl, `/api/tournaments/${ffId}`, { token: t1 });
     assert.equal(ffU1View.data.tournament.rooms[0].credentialsVisible, true);
+    assert.equal(ffU1View.data.tournament.rooms[0].roomCodeId, 'FF-999111');
     const ffU2BlockedView = await api(baseUrl, `/api/tournaments/${ffId}`, { token: t2 });
     assert.equal(ffU2BlockedView.data.tournament.rooms[0].credentialsVisible, false);
     assert.equal(ffU2BlockedView.data.tournament.rooms[0].isAssignedViewer, false);
     assert.equal(ffU2BlockedView.data.tournament.rooms[0].roomCodeId, null);
     assert.equal(ffU2BlockedView.data.tournament.rooms[0].roomPassword, null);
 
+    const ffStrangerView = await api(baseUrl, `/api/tournaments/${ffId}`, {
+      token: p3Res.data.token,
+    });
+    assert.equal(ffStrangerView.data.tournament.rooms[0].credentialsVisible, false);
+    assert.equal(ffStrangerView.data.tournament.rooms[0].roomCodeId, null);
+    assert.equal(ffStrangerView.data.tournament.rooms[0].roomPassword, null);
+
     // Admin adds u2 to selected list -> u2 now sees credentials
     await api(baseUrl, `/api/admin/rooms/${ffRoom.data.room.id}/players`, {
       method: 'PATCH',
       token: adminToken,
-      body: { assignmentMode: 'selected', assignedUserIds: [u1.id, u2.id] },
+      body: { assignedUserIds: [u1.id, u2.id] },
     });
     const ffU2AllowedView = await api(baseUrl, `/api/tournaments/${ffId}`, { token: t2 });
     assert.equal(ffU2AllowedView.data.tournament.rooms[0].credentialsVisible, true);

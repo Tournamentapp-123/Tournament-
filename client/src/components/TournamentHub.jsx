@@ -484,14 +484,9 @@ export default function TournamentHub({
                             </div>
                           </div>
                         </div>
-                      ) : selectedTournament.isRegistered && rm.isReleased && rm.isAssignedViewer === false ? (
-                        <p className="mt-1 text-[11px] font-semibold text-amber-700">
-                          Selected Players Only — Only Admin-selected registered players for this lobby can see the Room ID &amp; Password.
-                        </p>
                       ) : (
-                        <p className="mt-1 text-[11px] text-slate-500">
-                          Register for this tournament to access Room ID &amp; Password once
-                          released ({new Date(rm.releaseAt).toLocaleString()}).
+                        <p className="mt-1 text-[11px] font-semibold text-slate-600">
+                          Locked — Room ID &amp; Password are hidden. Only players chosen by Admin can view credentials.
                         </p>
                       )}
                     </div>
