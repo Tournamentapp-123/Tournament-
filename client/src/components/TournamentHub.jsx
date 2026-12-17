@@ -621,7 +621,7 @@ export default function TournamentHub({
                     </div>
                   </form>
                 </div>
-              ) : selectedTournament.status === 'registration_open' ? (
+              ) : ['registration_open', 'published', 'upcoming'].includes(selectedTournament.status) ? (
                 <form
                   onSubmit={handleRegister}
                   className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/60 p-4"
@@ -702,8 +702,8 @@ export default function TournamentHub({
                   </button>
                 </form>
               ) : (
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center text-xs font-bold text-slate-500">
-                  Registration status: {selectedTournament.status.replace('_', ' ')}
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-center text-xs font-bold text-amber-800">
+                  Registration status: {selectedTournament.status.replace('_', ' ')} (Ask Admin to set status to "Registration Open" or select you in Room Management)
                 </div>
               )}
 

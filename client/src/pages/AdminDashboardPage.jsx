@@ -454,6 +454,11 @@ export default function AdminDashboardPage() {
                   {t.matchFormat} &bull; {t.currentParticipants}/{t.maxParticipants} Registered
                 </div>
                 <div className="text-sm font-black text-slate-900">{t.name}</div>
+                {t.currentParticipants === 0 && t.status !== 'registration_open' && (
+                  <div className="mt-0.5 text-[10px] font-semibold text-amber-600">
+                    Tip: Set status to &quot;registration open&quot; so players can register.
+                  </div>
+                )}
               </div>
               <select
                 value={t.status}
@@ -732,19 +737,43 @@ export default function AdminDashboardPage() {
         )}
 
         {section === 'rooms' && (() => {
-          const activeRegs = data.registrations.filter(
-            (r) => r.tournamentId === roomTrnId && r.status !== 'cancelled'
-          );
-          const filteredRegs = activeRegs.filter((r) => {
-            const q = roomPlayerSearch.trim().toLowerCase();
-            if (!q) return true;
-            return (
-              r.inGameName?.toLowerCase().includes(q) ||
-              r.inGameId?.toLowerCase().includes(q) ||
-              r.player?.displayName?.toLowerCase().includes(q) ||
-              r.player?.username?.toLowerCase().includes(q)
+          function buildCandidates(tournamentId, searchQuery) {
+            const regs = data.registrations.filter(
+              (r) => r.tournamentId === tournamentId && r.status !== 'cancelled'
             );
-          });
+            const regUserIds = new Set(regs.map((r) => r.userId));
+            const merged = [
+              ...regs.map((r) => ({
+                userId: r.userId,
+                primaryName: r.inGameName || r.player?.displayName || r.userId,
+                subText: `@${r.player?.username || 'player'} • UID: ${r.inGameId}`,
+                isRegistered: true,
+              })),
+              ...(data.players || [])
+                .filter((u) => !regUserIds.has(u.id))
+                .map((u) => ({
+                  userId: u.id,
+                  primaryName: u.displayName || u.username,
+                  subText: `@${u.username} • Account User (Auto-Register on Select)`,
+                  isRegistered: false,
+                })),
+            ];
+            const q = String(searchQuery || '').trim().toLowerCase();
+            if (!q) return { regs, list: merged };
+            return {
+              regs,
+              list: merged.filter(
+                (item) =>
+                  item.primaryName.toLowerCase().includes(q) ||
+                  item.subText.toLowerCase().includes(q)
+              ),
+            };
+          }
+
+          const { regs: activeRegs, list: candidatePlayers } = buildCandidates(
+            roomTrnId,
+            roomPlayerSearch
+          );
 
           function toggleRoomPlayer(uid) {
             setRoomSelectedUserIds((prev) =>
@@ -847,7 +876,7 @@ export default function AdminDashboardPage() {
                   </label>
                 </div>
 
-                {/* Choose Registered Players Who Can View ID & Password */}
+                {/* Choose Registered or Website Players Who Can View ID & Password */}
                 <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -855,7 +884,7 @@ export default function AdminDashboardPage() {
                         Who Can View Room ID &amp; Password?
                       </div>
                       <div className="text-[11px] text-slate-500">
-                        Prevent extra players from entering — only selected registered players will see credentials.
+                        Select specific registered players or search any user account (auto-registers selected users).
                       </div>
                     </div>
                     <div className="flex gap-1.5">
@@ -865,7 +894,7 @@ export default function AdminDashboardPage() {
                         className={`rounded-lg px-3 py-1 text-[11px] font-black transition ${
                           roomAssignmentMode === 'selected'
                             ? 'bg-blue-600 text-white'
-                            : 'bg-white text-slate-600 border border-slate-200'
+                            : 'border border-slate-200 bg-white text-slate-600'
                         }`}
                       >
                         Only Selected ({roomSelectedUserIds.length})
@@ -875,8 +904,8 @@ export default function AdminDashboardPage() {
                         onClick={() => setRoomAssignmentMode('all')}
                         className={`rounded-lg px-3 py-1 text-[11px] font-black transition ${
                           roomAssignmentMode === 'all'
-                            ? 'bg-blue-600 text-white'
-                            : 'bg-white text-slate-600 border border-slate-200'
+                            ? 'bg-emerald-600 text-white'
+                            : 'border border-slate-200 bg-white text-slate-600'
                         }`}
                       >
                         All Registered ({activeRegs.length})
@@ -884,19 +913,21 @@ export default function AdminDashboardPage() {
                     </div>
                   </div>
 
-                  {roomAssignmentMode === 'selected' && (
+                  {roomAssignmentMode === 'selected' ? (
                     <div className="mt-3 space-y-2">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <input
                           type="text"
                           value={roomPlayerSearch}
                           onChange={(e) => setRoomPlayerSearch(e.target.value)}
-                          placeholder="Search player IGN / UID..."
+                          placeholder="Search player name / @username / UID..."
                           className="min-w-[160px] flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
                         />
                         <button
                           type="button"
-                          onClick={() => setRoomSelectedUserIds(activeRegs.map((r) => r.userId))}
+                          onClick={() =>
+                            setRoomSelectedUserIds(candidatePlayers.map((c) => c.userId))
+                          }
                           className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
                         >
                           Select All
@@ -904,7 +935,11 @@ export default function AdminDashboardPage() {
                         <button
                           type="button"
                           onClick={() =>
-                            setRoomSelectedUserIds(activeRegs.slice(0, 12).map((r) => r.userId))
+                            setRoomSelectedUserIds(
+                              (activeRegs.length > 0 ? activeRegs : candidatePlayers)
+                                .slice(0, 12)
+                                .map((c) => c.userId)
+                            )
                           }
                           className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
                         >
@@ -913,7 +948,11 @@ export default function AdminDashboardPage() {
                         <button
                           type="button"
                           onClick={() =>
-                            setRoomSelectedUserIds(activeRegs.slice(0, 24).map((r) => r.userId))
+                            setRoomSelectedUserIds(
+                              (activeRegs.length > 0 ? activeRegs : candidatePlayers)
+                                .slice(0, 24)
+                                .map((c) => c.userId)
+                            )
                           }
                           className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
                         >
@@ -928,17 +967,17 @@ export default function AdminDashboardPage() {
                         </button>
                       </div>
 
-                      {activeRegs.length === 0 ? (
+                      {candidatePlayers.length === 0 ? (
                         <p className="rounded-lg bg-white p-2.5 text-[11px] text-slate-500">
-                          No registered players yet for this tournament. Players can be selected after they register (or anytime later via Edit Players).
+                          No matching players found.
                         </p>
                       ) : (
-                        <div className="grid max-h-48 gap-1.5 overflow-y-auto sm:grid-cols-2">
-                          {filteredRegs.map((reg) => {
-                            const checked = roomSelectedUserIds.includes(reg.userId);
+                        <div className="grid max-h-52 gap-1.5 overflow-y-auto sm:grid-cols-2">
+                          {candidatePlayers.map((cand) => {
+                            const checked = roomSelectedUserIds.includes(cand.userId);
                             return (
                               <label
-                                key={reg.id}
+                                key={cand.userId}
                                 className={`flex cursor-pointer items-center justify-between rounded-lg border px-2.5 py-1.5 text-xs ${
                                   checked
                                     ? 'border-blue-500 bg-blue-50'
@@ -949,15 +988,24 @@ export default function AdminDashboardPage() {
                                   <input
                                     type="checkbox"
                                     checked={checked}
-                                    onChange={() => toggleRoomPlayer(reg.userId)}
+                                    onChange={() => toggleRoomPlayer(cand.userId)}
                                     className="accent-blue-600"
                                   />
                                   <div className="min-w-0">
-                                    <div className="truncate font-bold text-slate-900">
-                                      {reg.inGameName || reg.player?.displayName}
+                                    <div className="flex items-center gap-1.5 font-bold text-slate-900">
+                                      <span className="truncate">{cand.primaryName}</span>
+                                      <span
+                                        className={`shrink-0 rounded px-1 py-0.5 text-[9px] font-black ${
+                                          cand.isRegistered
+                                            ? 'bg-emerald-100 text-emerald-700'
+                                            : 'bg-slate-100 text-slate-600'
+                                        }`}
+                                      >
+                                        {cand.isRegistered ? 'REGISTERED' : 'USER'}
+                                      </span>
                                     </div>
                                     <div className="truncate text-[10px] text-slate-500">
-                                      @{reg.player?.username} &bull; UID: {reg.inGameId}
+                                      {cand.subText}
                                     </div>
                                   </div>
                                 </div>
@@ -966,6 +1014,19 @@ export default function AdminDashboardPage() {
                           })}
                         </div>
                       )}
+                    </div>
+                  ) : (
+                    <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+                      <div className="font-black">
+                        All Registered Mode ({activeRegs.length} players currently registered)
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-emerald-700">
+                        {activeRegs.length > 0
+                          ? `Every registered player (${activeRegs
+                              .map((r) => r.inGameName || r.player?.displayName)
+                              .join(', ')}) will see Room ID & Password.`
+                          : 'No players have joined this tournament yet. Open registration or switch to "Only Selected" to pick specific user accounts.'}
+                      </p>
                     </div>
                   )}
                 </div>
@@ -981,10 +1042,12 @@ export default function AdminDashboardPage() {
 
               <div className="space-y-2.5">
                 {data.rooms.map((rm) => {
-                  const roomRegs = data.registrations.filter(
-                    (r) => r.tournamentId === rm.tournamentId && r.status !== 'cancelled'
+                  const { regs: roomRegs, list: editCandidates } = buildCandidates(
+                    rm.tournamentId,
+                    ''
                   );
-                  const mode = rm.assignmentMode || (rm.assignedUserIds?.length > 0 ? 'selected' : 'all');
+                  const mode =
+                    rm.assignmentMode || (rm.assignedUserIds?.length > 0 ? 'selected' : 'all');
                   const isEditing = editingRoomId === rm.id;
 
                   return (
@@ -1056,11 +1119,11 @@ export default function AdminDashboardPage() {
                                 onClick={() => setEditRoomMode('all')}
                                 className={`rounded-lg px-2.5 py-1 text-[11px] font-black ${
                                   editRoomMode === 'all'
-                                    ? 'bg-blue-600 text-white'
+                                    ? 'bg-emerald-600 text-white'
                                     : 'bg-white text-slate-600'
                                 }`}
                               >
-                                All Registered
+                                All Registered ({roomRegs.length})
                               </button>
                             </div>
                             <button
@@ -1072,33 +1135,55 @@ export default function AdminDashboardPage() {
                             </button>
                           </div>
 
-                          {editRoomMode === 'selected' && (
-                            <div className="grid max-h-44 gap-1.5 overflow-y-auto sm:grid-cols-2">
-                              {roomRegs.map((reg) => {
-                                const checked = editRoomUserIds.includes(reg.userId);
+                          {editRoomMode === 'selected' ? (
+                            <div className="grid max-h-48 gap-1.5 overflow-y-auto sm:grid-cols-2">
+                              {editCandidates.map((cand) => {
+                                const checked = editRoomUserIds.includes(cand.userId);
                                 return (
                                   <label
-                                    key={reg.id}
-                                    className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                                    key={cand.userId}
+                                    className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${
+                                      checked
+                                        ? 'border-blue-500 bg-blue-50'
+                                        : 'border-slate-200 bg-white'
+                                    }`}
                                   >
                                     <input
                                       type="checkbox"
                                       checked={checked}
                                       onChange={() =>
                                         setEditRoomUserIds((prev) =>
-                                          prev.includes(reg.userId)
-                                            ? prev.filter((id) => id !== reg.userId)
-                                            : [...prev, reg.userId]
+                                          prev.includes(cand.userId)
+                                            ? prev.filter((id) => id !== cand.userId)
+                                            : [...prev, cand.userId]
                                         )
                                       }
                                       className="accent-blue-600"
                                     />
-                                    <span className="truncate font-bold text-slate-800">
-                                      {reg.inGameName || reg.player?.displayName} ({reg.inGameId})
-                                    </span>
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex items-center gap-1 font-bold text-slate-800">
+                                        <span className="truncate">{cand.primaryName}</span>
+                                        <span
+                                          className={`rounded px-1 text-[9px] font-black ${
+                                            cand.isRegistered
+                                              ? 'bg-emerald-100 text-emerald-700'
+                                              : 'bg-slate-100 text-slate-600'
+                                          }`}
+                                        >
+                                          {cand.isRegistered ? 'REG' : 'USER'}
+                                        </span>
+                                      </div>
+                                      <div className="truncate text-[10px] text-slate-500">
+                                        {cand.subText}
+                                      </div>
+                                    </div>
                                   </label>
                                 );
                               })}
+                            </div>
+                          ) : (
+                            <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-2.5 text-[11px] font-semibold text-emerald-800">
+                              All Registered mode active ({roomRegs.length} players registered). Click &quot;Save Selected Players&quot; to apply.
                             </div>
                           )}
                         </div>

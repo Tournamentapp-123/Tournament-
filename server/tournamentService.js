@@ -319,7 +319,7 @@ export function createTournamentService(store, ludoService, broadcaster) {
     const trn = db.arenaTournaments.find((t) => t.id === tournamentId);
     if (!trn) throw new Error('Tournament not found');
 
-    if (trn.status !== 'registration_open') {
+    if (!['registration_open', 'published', 'upcoming'].includes(trn.status)) {
       throw new Error(`Registration is currently ${trn.status.replace('_', ' ')}`);
     }
     if (new Date(trn.registrationDeadline).getTime() < Date.now()) {
@@ -480,6 +480,31 @@ export function createTournamentService(store, ludoService, broadcaster) {
     return team;
   }
 
+  function ensureAssignedUsersRegistered(db, trn, userIds) {
+    const existingSet = new Set(
+      db.registrations
+        .filter((r) => r.tournamentId === trn.id && r.status !== 'cancelled')
+        .map((r) => r.userId)
+    );
+    for (const uid of userIds) {
+      if (existingSet.has(uid)) continue;
+      const usr = db.users.find((u) => u.id === uid);
+      if (!usr) continue;
+      db.registrations.push({
+        id: id('reg'),
+        tournamentId: trn.id,
+        gameSlug: trn.gameSlug,
+        userId: usr.id,
+        teamId: null,
+        inGameName: usr.displayName || usr.username,
+        inGameId: usr.username,
+        status: 'registered',
+        registeredAt: new Date().toISOString(),
+      });
+      existingSet.add(uid);
+    }
+  }
+
   // --- ROOM MANAGEMENT ---
   function createMatchRoom(adminUser, payload) {
     const {
@@ -499,10 +524,6 @@ export function createTournamentService(store, ludoService, broadcaster) {
     if (!trn) throw new Error('Tournament not found');
     if (!roomCodeId || !roomPassword) throw new Error('Room ID and password are required');
 
-    const regUsers = db.registrations
-      .filter((r) => r.tournamentId === tournamentId && r.status !== 'cancelled')
-      .map((r) => r.userId);
-
     const uniqueSelected = Array.from(
       new Set((Array.isArray(assignedUserIds) ? assignedUserIds : []).map(String))
     );
@@ -512,6 +533,14 @@ export function createTournamentService(store, ludoService, broadcaster) {
         : uniqueSelected.length > 0
           ? 'selected'
           : 'all';
+
+    if (mode === 'selected' && uniqueSelected.length > 0) {
+      ensureAssignedUsersRegistered(db, trn, uniqueSelected);
+    }
+
+    const regUsers = db.registrations
+      .filter((r) => r.tournamentId === tournamentId && r.status !== 'cancelled')
+      .map((r) => r.userId);
 
     const room = {
       id: id('rm'),
@@ -564,6 +593,10 @@ export function createTournamentService(store, ludoService, broadcaster) {
     const uniqueSelected = Array.from(
       new Set((Array.isArray(assignedUserIds) ? assignedUserIds : []).map(String))
     );
+    const trn = db.arenaTournaments.find((t) => t.id === room.tournamentId);
+    if (mode === 'selected' && trn && uniqueSelected.length > 0) {
+      ensureAssignedUsersRegistered(db, trn, uniqueSelected);
+    }
 
     const regUsers = db.registrations
       .filter((r) => r.tournamentId === room.tournamentId && r.status !== 'cancelled')
