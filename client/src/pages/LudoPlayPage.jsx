@@ -1,0 +1,454 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import {
+  Trophy,
+  Clock,
+  Flag,
+  Wifi,
+  WifiOff,
+  Loader2,
+  ArrowLeft,
+  Sparkles,
+  ScrollText,
+} from 'lucide-react';
+import { apiRequest } from '../lib/api.js';
+import { arenaSocket } from '../lib/ws.js';
+import { useAuth } from '../context/AuthContext.jsx';
+import { COLOR_META } from '@shared/ludoEngine.js';
+import LudoBoard from '../components/LudoBoard.jsx';
+import Dice3D from '../components/Dice3D.jsx';
+
+export default function LudoPlayPage() {
+  const { matchId } = useParams();
+  const { user, refreshUser } = useAuth();
+
+  const [match, setMatch] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [rolling, setRolling] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const [secondsLeft, setSecondsLeft] = useState(25);
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      try {
+        const res = await apiRequest(`/api/ludo/matches/${matchId}`);
+        if (active) setMatch(res.match);
+      } catch (err) {
+        if (active) setError(err.message);
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    load();
+
+    const channel = `match:${matchId}`;
+    const unsubCh = arenaSocket.subscribe(channel);
+    const unsubSnap = arenaSocket.on('match_snapshot', (data) => {
+      if (data?.id === matchId) setMatch(data);
+    });
+    const unsubUpd = arenaSocket.on('match_update', (data) => {
+      if (data?.id === matchId) {
+        setMatch(data);
+        if (data.status === 'finished') {
+          refreshUser().catch(() => {});
+        }
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubCh();
+      unsubSnap();
+      unsubUpd();
+    };
+  }, [matchId]);
+
+  useEffect(() => {
+    if (!match?.turnDeadlineAt || match?.status !== 'active') {
+      setSecondsLeft(0);
+      return;
+    }
+    function tick() {
+      const diff = Math.max(
+        0,
+        Math.ceil((new Date(match.turnDeadlineAt).getTime() - Date.now()) / 1000)
+      );
+      setSecondsLeft(diff);
+    }
+    tick();
+    const timer = setInterval(tick, 500);
+    return () => clearInterval(timer);
+  }, [match?.turnDeadlineAt, match?.status]);
+
+  const currentPlayer = useMemo(
+    () => match?.players?.find((p) => p.userId === match.currentTurnUserId) || null,
+    [match]
+  );
+
+  const isMyTurn = Boolean(
+    match && user && match.status === 'active' && match.currentTurnUserId === user.id
+  );
+  const canRoll = isMyTurn && match.turnPhase === 'roll' && !rolling;
+  const canMove = isMyTurn && match.turnPhase === 'move' && !moving;
+
+  async function handleRollDice() {
+    if (!canRoll) return;
+    setError('');
+    setRolling(true);
+    try {
+      const res = await apiRequest(`/api/ludo/matches/${matchId}/roll`, {
+        method: 'POST',
+      });
+      if (res.match) setMatch(res.match);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setTimeout(() => setRolling(false), 260);
+    }
+  }
+
+  async function handleMoveToken(tokenIndex) {
+    if (!canMove) return;
+    setError('');
+    setMoving(true);
+    try {
+      const res = await apiRequest(`/api/ludo/matches/${matchId}/move`, {
+        method: 'POST',
+        body: { tokenIndex },
+      });
+      if (res.match) setMatch(res.match);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setMoving(false);
+    }
+  }
+
+  async function handleForfeit() {
+    if (!window.confirm('Forfeit this match? Your opponent(s) will win.')) return;
+    try {
+      const res = await apiRequest(`/api/ludo/matches/${matchId}/forfeit`, {
+        method: 'POST',
+      });
+      if (res.match) setMatch(res.match);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="flex min-h-[70vh] items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-cyan-400" />
+      </div>
+    );
+  }
+
+  if (!match) {
+    return (
+      <div className="mx-auto max-w-xl px-4 py-12 text-center">
+        <p className="text-rose-400">{error || 'Match not found'}</p>
+        <Link
+          to="/games/ludo"
+          className="mt-4 inline-flex items-center gap-2 rounded-xl bg-slate-800 px-4 py-2 text-sm font-bold text-white"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Back to Ludo Hub
+        </Link>
+      </div>
+    );
+  }
+
+  const activeColorMeta = currentPlayer ? COLOR_META[currentPlayer.color] : null;
+  const latestMove = match.moves?.[match.moves.length - 1];
+
+  return (
+    <div className="mx-auto max-w-7xl px-3 py-4 sm:px-6 sm:py-6">
+      {/* Top Match Bar */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-[#111827] px-4 py-2.5">
+        <div className="flex items-center gap-3">
+          <Link
+            to={match.tournamentId ? '/games/ludo/tournaments' : '/games/ludo'}
+            className="rounded-lg border border-slate-700 bg-slate-900 p-1.5 text-slate-300 hover:text-white"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </Link>
+          <div>
+            <div className="text-xs font-black uppercase tracking-wider text-white sm:text-sm">
+              {match.mode.toUpperCase()} {match.matchType} Match
+            </div>
+            <div className="text-[11px] text-slate-400">
+              Turn #{match.turnNumber} &bull; ID: <span className="font-mono">{match.id.slice(-6)}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          {match.status === 'active' && (
+            <div className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-bold text-cyan-300">
+              <Clock className="h-3.5 w-3.5" />
+              <span>{secondsLeft}s</span>
+            </div>
+          )}
+          {match.status === 'active' &&
+            match.players.some((p) => p.userId === user?.id && !p.forfeited) && (
+              <button
+                type="button"
+                onClick={handleForfeit}
+                className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-xs font-bold text-rose-300 hover:bg-rose-500/20"
+              >
+                <Flag className="h-3.5 w-3.5" />
+                Forfeit
+              </button>
+            )}
+        </div>
+      </div>
+
+      {error && (
+        <div className="mb-4 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs font-medium text-rose-300">
+          {error}
+        </div>
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-12 lg:items-start">
+        {/* Board Column */}
+        <div className="lg:col-span-7">
+          <LudoBoard
+            match={match}
+            currentUserId={user?.id}
+            legalMoves={match.legalMoves || []}
+            onMoveToken={handleMoveToken}
+          />
+        </div>
+
+        {/* Controls, Players & Feed Column */}
+        <div className="space-y-4 lg:col-span-5">
+          {/* Active Turn & Dice Control Card */}
+          <div
+            className="rounded-2xl border bg-[#111827] p-4 shadow-xl sm:p-5"
+            style={{
+              borderColor: isMyTurn ? activeColorMeta?.hex || '#06B6D4' : '#1E293B',
+            }}
+          >
+            <div className="flex items-center justify-between gap-4">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <span
+                    className="h-3 w-3 rounded-full"
+                    style={{ backgroundColor: activeColorMeta?.hex || '#64748B' }}
+                  />
+                  <span className="text-xs font-black uppercase tracking-wider text-slate-400">
+                    {match.status === 'finished'
+                      ? 'Match Complete'
+                      : isMyTurn
+                        ? 'Your Turn!'
+                        : `${currentPlayer?.displayName || 'Opponent'}'s Turn`}
+                  </span>
+                </div>
+                <div className="mt-1 text-base font-black text-white sm:text-lg">
+                  {match.status === 'finished'
+                    ? `${match.standings?.[0]?.displayName || 'Winner'} Wins!`
+                    : canRoll
+                      ? 'Tap the dice to roll'
+                      : canMove
+                        ? `Rolled ${match.lastDiceValue} — Tap a glowing token`
+                        : match.lastDiceValue
+                          ? `Last roll: ${match.lastDiceValue}`
+                          : 'Waiting for roll...'}
+                </div>
+                {latestMove && (
+                  <p className="mt-1 truncate text-xs text-slate-400">{latestMove.message}</p>
+                )}
+              </div>
+
+              <Dice3D
+                value={match.lastDiceValue || 6}
+                rolling={rolling}
+                canRoll={canRoll}
+                accentColor={activeColorMeta?.hex || '#06B6D4'}
+                onRoll={handleRollDice}
+              />
+            </div>
+
+            {/* Quick Tap Legal Move Chips (super handy on small mobile screens) */}
+            {canMove && match.legalMoves?.length > 0 && (
+              <div className="mt-4 border-t border-slate-800 pt-3">
+                <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-cyan-300">
+                  Quick Move Options
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {match.legalMoves.map((m) => (
+                    <button
+                      key={m.tokenIndex}
+                      type="button"
+                      onClick={() => handleMoveToken(m.tokenIndex)}
+                      className="rounded-lg border border-cyan-400/50 bg-cyan-500/15 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-cyan-500 hover:text-slate-950"
+                    >
+                      Token #{m.tokenIndex + 1}{' '}
+                      {m.isExitYard
+                        ? '(Deploy)'
+                        : m.willReachHome
+                          ? '(HOME!)'
+                          : m.willCapture?.length
+                            ? '(CAPTURE!)'
+                            : `(${m.fromProgress}→${m.toProgress})`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Players HUD */}
+          <div className="rounded-2xl border border-slate-800 bg-[#111827] p-4">
+            <div className="mb-3 text-xs font-black uppercase tracking-wider text-slate-400">
+              Players
+            </div>
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-1">
+              {match.players.map((p) => {
+                const meta = COLOR_META[p.color];
+                const homed = match.tokens.filter(
+                  (t) => t.userId === p.userId && t.progress === 56
+                ).length;
+                const active = match.status === 'active' && match.currentTurnUserId === p.userId;
+
+                return (
+                  <div
+                    key={p.userId}
+                    className={`flex items-center justify-between rounded-xl border p-3 transition ${
+                      active
+                        ? 'border-cyan-400/70 bg-slate-900 shadow-md'
+                        : 'border-slate-800 bg-slate-900/50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className="flex h-8 w-8 items-center justify-center rounded-full text-xs font-black text-white ring-2 ring-white/30"
+                        style={{ backgroundColor: meta.hex }}
+                      >
+                        {p.displayName[0]}
+                      </span>
+                      <div>
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-white">
+                          {p.displayName}
+                          {p.userId === user?.id && (
+                            <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[9px] text-cyan-300">
+                              YOU
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                          <span>{meta.name}</span>
+                          <span>&bull;</span>
+                          <span>{homed}/4 Home</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      {p.forfeited ? (
+                        <span className="rounded bg-rose-500/20 px-2 py-0.5 text-[10px] font-bold text-rose-300">
+                          Forfeit
+                        </span>
+                      ) : p.connected ? (
+                        <Wifi className="h-3.5 w-3.5 text-emerald-400" title="Connected" />
+                      ) : (
+                        <WifiOff className="h-3.5 w-3.5 text-amber-400" title="Reconnecting" />
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Match Move Feed */}
+          <div className="rounded-2xl border border-slate-800 bg-[#111827] p-4">
+            <div className="mb-2.5 flex items-center gap-2 text-xs font-black uppercase tracking-wider text-slate-400">
+              <ScrollText className="h-4 w-4 text-cyan-400" />
+              Live Match Feed
+            </div>
+            <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1 text-xs">
+              {[...(match.moves || [])].reverse().slice(0, 20).map((mv) => (
+                <div
+                  key={mv.id}
+                  className="rounded-lg border border-slate-800/80 bg-slate-900/60 px-3 py-1.5 text-slate-300"
+                >
+                  <span className="mr-1.5 font-mono text-[10px] text-slate-500">
+                    T{mv.turnNumber}
+                  </span>
+                  {mv.message}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Winner Standings Modal */}
+      {match.status === 'finished' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-3xl border border-amber-500/40 bg-[#0F172A] p-6 shadow-2xl">
+            <div className="flex flex-col items-center text-center">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/20 text-amber-400">
+                <Trophy className="h-8 w-8" />
+              </div>
+              <h2 className="mt-3 text-2xl font-black text-white">
+                {match.winnerId === user?.id ? 'VICTORY!' : 'MATCH FINISHED'}
+              </h2>
+              <p className="mt-1 text-xs text-slate-400">
+                Results and ELO ratings have been automatically recorded.
+              </p>
+            </div>
+
+            <div className="mt-5 space-y-2">
+              {(match.standings || []).map((s) => (
+                <div
+                  key={s.userId}
+                  className={`flex items-center justify-between rounded-xl border p-3 ${
+                    s.placement === 1
+                      ? 'border-amber-400/50 bg-amber-500/10'
+                      : 'border-slate-800 bg-slate-900/70'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-sm font-black text-amber-300">#{s.placement}</span>
+                    <span
+                      className="h-3 w-3 rounded-full"
+                      style={{ backgroundColor: COLOR_META[s.color]?.hex }}
+                    />
+                    <span className="text-sm font-bold text-white">{s.displayName}</span>
+                  </div>
+                  <span className="text-xs font-semibold text-slate-300">
+                    {s.homedCount}/4 Home
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-6 flex flex-col gap-2 sm:flex-row">
+              {match.tournamentId ? (
+                <Link
+                  to="/games/ludo/tournaments"
+                  className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-amber-400 py-3 text-xs font-black text-slate-950 hover:bg-amber-300"
+                >
+                  <Sparkles className="h-4 w-4" />
+                  View Updated Bracket
+                </Link>
+              ) : (
+                <Link
+                  to="/games/ludo"
+                  className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-cyan-500 py-3 text-xs font-black text-slate-950 hover:bg-cyan-400"
+                >
+                  Back to Ludo Hub
+                </Link>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

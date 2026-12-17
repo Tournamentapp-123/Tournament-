@@ -1,0 +1,20 @@
+{
+  "name": "esports-arena-ludo",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev.js",
+    "dev:server": "node server/index.js",
+    "dev:client": "pnpm --dir client dev",
+    "build": "pnpm --dir client build",
+    "start": "NODE_ENV=production node server/index.js",
+    "test": "node --test server/tests/ludoEngine.test.js server/tests/multiplayerE2E.test.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  }
+}
