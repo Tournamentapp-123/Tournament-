@@ -70,11 +70,11 @@ export interface LudoMatchState {
   finishedAt?: string | null;
 }
 
-export const COLORS: LudoColor[] = ['red', 'green', 'yellow', 'blue'];
+export const COLORS: LudoColor[] = ['red', 'blue', 'yellow', 'green'];
 
 export const MODE_COLORS: Record<LudoMode, LudoColor[]> = {
   '2p': ['red', 'yellow'],
-  '4p': ['red', 'green', 'yellow', 'blue'],
+  '4p': ['red', 'blue', 'yellow', 'green'],
 };
 
 export const COLOR_META: Record<
@@ -85,33 +85,33 @@ export const COLOR_META: Record<
     name: 'Crimson Red',
     short: 'RED',
     startOffset: 0,
-    hex: '#EF4444',
-    darkHex: '#991B1B',
+    hex: '#F21E1E',
+    darkHex: '#B91C1C',
     lightHex: '#FCA5A5',
+  },
+  blue: {
+    name: 'Sky Blue',
+    short: 'BLU',
+    startOffset: 13,
+    hex: '#008CFF',
+    darkHex: '#0369A1',
+    lightHex: '#7DD3FC',
+  },
+  yellow: {
+    name: 'Golden Yellow',
+    short: 'YLW',
+    startOffset: 26,
+    hex: '#FFB000',
+    darkHex: '#B45309',
+    lightHex: '#FDE68A',
   },
   green: {
     name: 'Emerald Green',
     short: 'GRN',
-    startOffset: 13,
-    hex: '#10B981',
-    darkHex: '#065F46',
-    lightHex: '#6EE7B7',
-  },
-  yellow: {
-    name: 'Solar Gold',
-    short: 'YLW',
-    startOffset: 26,
-    hex: '#F59E0B',
-    darkHex: '#92400E',
-    lightHex: '#FDE68A',
-  },
-  blue: {
-    name: 'Cyber Blue',
-    short: 'BLU',
     startOffset: 39,
-    hex: '#3B82F6',
-    darkHex: '#1E40AF',
-    lightHex: '#93C5FD',
+    hex: '#13C600',
+    darkHex: '#15803D',
+    lightHex: '#86EFAC',
   },
 };
 
@@ -132,23 +132,23 @@ export const MAIN_TRACK: [number, number][] = [
 
 export const HOME_STRETCH: Record<LudoColor, [number, number][]> = {
   red: [[7, 1], [7, 2], [7, 3], [7, 4], [7, 5]],
-  green: [[1, 7], [2, 7], [3, 7], [4, 7], [5, 7]],
+  blue: [[1, 7], [2, 7], [3, 7], [4, 7], [5, 7]],
   yellow: [[7, 13], [7, 12], [7, 11], [7, 10], [7, 9]],
-  blue: [[13, 7], [12, 7], [11, 7], [10, 7], [9, 7]],
+  green: [[13, 7], [12, 7], [11, 7], [10, 7], [9, 7]],
 };
 
 export const HOME_FINISH_CELL: Record<LudoColor, [number, number]> = {
   red: [7, 6.25],
-  green: [6.25, 7],
+  blue: [6.25, 7],
   yellow: [7, 7.75],
-  blue: [7.75, 7],
+  green: [7.75, 7],
 };
 
 export const YARD_SLOTS: Record<LudoColor, [number, number][]> = {
   red: [[1.5, 1.5], [1.5, 3.5], [3.5, 1.5], [3.5, 3.5]],
-  green: [[1.5, 10.5], [1.5, 12.5], [3.5, 10.5], [3.5, 12.5]],
+  blue: [[1.5, 10.5], [1.5, 12.5], [3.5, 10.5], [3.5, 12.5]],
   yellow: [[10.5, 10.5], [10.5, 12.5], [12.5, 10.5], [12.5, 12.5]],
-  blue: [[10.5, 1.5], [10.5, 3.5], [12.5, 1.5], [12.5, 3.5]],
+  green: [[10.5, 1.5], [10.5, 3.5], [12.5, 1.5], [12.5, 3.5]],
 };
 
 export const START_TRACK_INDICES = new Set<number>([0, 13, 26, 39]);

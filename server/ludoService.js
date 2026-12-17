@@ -9,7 +9,7 @@ import {
   getNextTurnUserId,
 } from '../shared/ludoEngine.ts';
 
-const TURN_DURATION_MS = 25000;
+const TURN_DURATION_MS = 35000;
 
 function generateId(prefix) {
   return `${prefix}_${crypto.randomBytes(8).toString('hex')}`;

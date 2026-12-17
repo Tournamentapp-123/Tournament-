@@ -263,7 +263,7 @@ test('Two separate player accounts: rooms, live WS gameplay, reconnection, match
     assert.equal(q4_4.data.match.players.length, 4);
     assert.deepEqual(
       q4_4.data.match.players.map((p) => p.color),
-      ['red', 'green', 'yellow', 'blue']
+      ['red', 'blue', 'yellow', 'green']
     );
 
     // 8. Verify Arena Dashboard, Daily Bonus Coins, Leaderboard & Profile Rename

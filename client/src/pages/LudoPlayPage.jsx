@@ -27,14 +27,15 @@ export default function LudoPlayPage() {
   const [error, setError] = useState('');
   const [rolling, setRolling] = useState(false);
   const [moving, setMoving] = useState(false);
-  const [secondsLeft, setSecondsLeft] = useState(25);
+  const [confirmForfeit, setConfirmForfeit] = useState(false);
+  const [secondsLeft, setSecondsLeft] = useState(35);
 
   useEffect(() => {
     let active = true;
     async function load() {
       try {
         const res = await apiRequest(`/api/ludo/matches/${matchId}`);
-        if (active) setMatch(res.match);
+        if (active && res.match) setMatch(res.match);
       } catch (err) {
         if (active) setError(err.message);
       } finally {
@@ -42,6 +43,20 @@ export default function LudoPlayPage() {
       }
     }
     load();
+
+    // Fallback poll every 3s in case a mobile WebSocket packet drops while active
+    const pollTimer = setInterval(() => {
+      if (!active) return;
+      apiRequest(`/api/ludo/matches/${matchId}`)
+        .then((res) => {
+          if (active && res?.match) {
+            setMatch((prev) =>
+              !prev || res.match.stateVersion >= prev.stateVersion ? res.match : prev
+            );
+          }
+        })
+        .catch(() => {});
+    }, 3000);
 
     const channel = `match:${matchId}`;
     const unsubCh = arenaSocket.subscribe(channel);
@@ -59,6 +74,7 @@ export default function LudoPlayPage() {
 
     return () => {
       active = false;
+      clearInterval(pollTimer);
       unsubCh();
       unsubSnap();
       unsubUpd();
@@ -125,7 +141,12 @@ export default function LudoPlayPage() {
   }
 
   async function handleForfeit() {
-    if (!window.confirm('Forfeit this match? Your opponent(s) will win.')) return;
+    if (!confirmForfeit) {
+      setConfirmForfeit(true);
+      setTimeout(() => setConfirmForfeit(false), 4000);
+      return;
+    }
+    setConfirmForfeit(false);
     try {
       const res = await apiRequest(`/api/ludo/matches/${matchId}/forfeit`, { method: 'POST' });
       if (res.match) setMatch(res.match);
@@ -194,10 +215,14 @@ export default function LudoPlayPage() {
               <button
                 type="button"
                 onClick={handleForfeit}
-                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+                  confirmForfeit
+                    ? 'border-rose-600 bg-rose-600 text-white'
+                    : 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                }`}
               >
                 <Flag className="h-3.5 w-3.5" />
-                Forfeit
+                {confirmForfeit ? 'Tap again to Forfeit' : 'Forfeit'}
               </button>
             )}
         </div>
@@ -209,7 +234,33 @@ export default function LudoPlayPage() {
         </div>
       )}
 
-      <div className="grid gap-5 lg:grid-cols-12 lg:items-start">
+      <div className="mb-2.5 flex flex-wrap gap-1.5 lg:hidden">
+        {match.players.map((p) => {
+          const meta = COLOR_META[p.color] || COLOR_META.red;
+          const active = match.status === 'active' && match.currentTurnUserId === p.userId;
+          return (
+            <div
+              key={p.userId}
+              className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+                active
+                  ? 'border-slate-900 bg-white text-slate-900 shadow-sm ring-2 ring-blue-500/40'
+                  : 'border-slate-200 bg-white/80 text-slate-600'
+              }`}
+            >
+              <span
+                className="h-2.5 w-2.5 rounded-full"
+                style={{ backgroundColor: meta.hex }}
+              />
+              <span className="max-w-[96px] truncate">{p.displayName}</span>
+              {p.userId === user?.id && (
+                <span className="text-[9px] font-black text-blue-600">(YOU)</span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="grid gap-3 lg:grid-cols-12 lg:items-start lg:gap-5">
         <div className="lg:col-span-7">
           <LudoBoard
             match={match}
@@ -219,10 +270,10 @@ export default function LudoPlayPage() {
           />
         </div>
 
-        <div className="space-y-4 lg:col-span-5">
+        <div className="space-y-3 lg:col-span-5 lg:space-y-4">
           {/* Active Turn & Dice Control */}
           <div
-            className="rounded-2xl border-2 bg-white p-4 shadow-sm sm:p-5"
+            className="rounded-2xl border-2 bg-white p-3.5 shadow-sm sm:p-5"
             style={{
               borderColor: isMyTurn ? activeColorMeta?.hex || '#2563EB' : '#E2E8F0',
             }}

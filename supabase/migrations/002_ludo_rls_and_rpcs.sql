@@ -91,9 +91,9 @@ BEGIN
   END IF;
   v_offset := CASE p_color
     WHEN 'red' THEN 0
-    WHEN 'green' THEN 13
+    WHEN 'blue' THEN 13
     WHEN 'yellow' THEN 26
-    WHEN 'blue' THEN 39
+    WHEN 'green' THEN 39
     ELSE NULL
   END;
   IF v_offset IS NULL THEN
