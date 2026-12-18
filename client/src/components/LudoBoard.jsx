@@ -1,18 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Star,
-  ArrowRight,
-  ArrowDown,
-  ArrowLeft,
-  ArrowUp,
-  Crown,
-} from 'lucide-react';
+import { Star, ArrowRight, ArrowDown, ArrowLeft, ArrowUp } from 'lucide-react';
 import {
   COLOR_META,
   getTokenCoordinates,
   getTokenStepProgressPath,
 } from '@shared/ludoEngine.ts';
 import { ludoAudio } from '../lib/ludoAudio.js';
+import LudoPawn from './LudoPawn.jsx';
 
 const YARD_COLORS = {
   red: '#F21E1E',
@@ -41,11 +35,17 @@ function classifyCell(r, c) {
   if (r >= 9 && c <= 5) return { type: 'yard', color: 'green' };
   if (r >= 6 && r <= 8 && c >= 6 && c <= 8) return { type: 'center' };
 
-  // Start squares (clockwise: Red TL -> Blue TR -> Yellow BR -> Green BL)
-  if (r === 6 && c === 1) return { type: 'redStart', icon: 'right' };
-  if (r === 1 && c === 8) return { type: 'blueStart', icon: 'down' };
-  if (r === 8 && c === 13) return { type: 'yellowStart', icon: 'left' };
-  if (r === 13 && c === 6) return { type: 'greenStart', icon: 'up' };
+  // Clean solid start squares (no inner clutter)
+  if (r === 6 && c === 1) return { type: 'redStart' };
+  if (r === 1 && c === 8) return { type: 'blueStart' };
+  if (r === 8 && c === 13) return { type: 'yellowStart' };
+  if (r === 13 && c === 6) return { type: 'greenStart' };
+
+  // Subtle colored home-entry edge arrows (matching Image 2)
+  if (r === 7 && c === 0) return { type: 'track', entryArrow: 'right', arrowColor: YARD_COLORS.red };
+  if (r === 0 && c === 7) return { type: 'track', entryArrow: 'down', arrowColor: YARD_COLORS.blue };
+  if (r === 7 && c === 14) return { type: 'track', entryArrow: 'left', arrowColor: YARD_COLORS.yellow };
+  if (r === 14 && c === 7) return { type: 'track', entryArrow: 'up', arrowColor: YARD_COLORS.green };
 
   // Outlined star safe squares
   if (
@@ -68,17 +68,18 @@ function classifyCell(r, c) {
 
 const STACK_OFFSETS = [
   [0, 0],
-  [-1.25, -1.05],
-  [1.25, -1.05],
-  [-1.25, 1.05],
-  [1.25, 1.05],
-  [0, -1.4],
-  [0, 1.4],
+  [-1.2, -1.0],
+  [1.2, -1.0],
+  [-1.2, 1.0],
+  [1.2, 1.0],
+  [0, -1.35],
+  [0, 1.35],
 ];
 
-function renderYardBlock(color, gridColumn, gridRow, activeTurnColor) {
+function renderYardBlock(color, gridColumn, gridRow, activeTurnColor, player, isMe) {
   const isTurn = activeTurnColor === color;
   const hex = YARD_COLORS[color];
+  const isTop = color === 'red' || color === 'blue';
 
   return (
     <div
@@ -88,14 +89,26 @@ function renderYardBlock(color, gridColumn, gridRow, activeTurnColor) {
         gridRow,
         backgroundColor: hex,
         padding: '16.6667%',
-        borderColor: '#5B3E2B',
+        borderColor: '#334155',
       }}
       className="relative flex items-center justify-center border"
     >
+      {/* Crisp name label inside outer border margin (never overlapping inner white yard) */}
+      {player && (
+        <div
+          className={`pointer-events-none absolute left-1 right-1 truncate text-center text-[9px] font-black tracking-wide text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] sm:text-[11px] ${
+            isTop ? 'top-[2%]' : 'bottom-[2%]'
+          }`}
+        >
+          {isMe ? 'You' : player.isBot ? 'Computer' : player.displayName}
+        </div>
+      )}
+
+      {/* Square inner white yard matching classic Ludo board */}
       <div
-        className={`h-full w-full rounded-[16%] bg-white transition-all duration-300 ${
+        className={`h-full w-full rounded-[4%] border border-slate-700/40 bg-white transition-all duration-300 ${
           isTurn
-            ? 'ring-4 ring-white shadow-[0_0_24px_rgba(255,255,255,0.95)]'
+            ? 'ring-[3px] ring-amber-300 shadow-[0_0_20px_rgba(255,255,255,0.95)]'
             : 'shadow-sm'
         }`}
       >
@@ -104,7 +117,7 @@ function renderYardBlock(color, gridColumn, gridRow, activeTurnColor) {
             <div
               key={slot}
               style={{ backgroundColor: hex }}
-              className="h-[54%] w-[54%] rounded-full shadow-inner"
+              className="h-[52%] w-[52%] rounded-full border border-slate-900/20 shadow-inner"
             />
           ))}
         </div>
@@ -116,40 +129,37 @@ function renderYardBlock(color, gridColumn, gridRow, activeTurnColor) {
 const StaticLudoTrackCells = React.memo(function StaticLudoTrackCells() {
   return (
     <>
-      {/* Center 3x3 Finish Triangles */}
+      {/* Center 3x3 Finish Triangles (clean 4-triangle classic center) */}
       <div
-        style={{ gridColumn: '7 / 10', gridRow: '7 / 10', borderColor: '#5B3E2B' }}
+        style={{ gridColumn: '7 / 10', gridRow: '7 / 10', borderColor: '#334155' }}
         className="relative overflow-hidden border bg-white"
       >
         <svg viewBox="0 0 100 100" className="block h-full w-full">
           <polygon
             points="0,0 50,50 0,100"
             fill={YARD_COLORS.red}
-            stroke="#5B3E2B"
-            strokeWidth="1.4"
+            stroke="#334155"
+            strokeWidth="1.2"
           />
           <polygon
             points="0,0 100,0 50,50"
             fill={YARD_COLORS.blue}
-            stroke="#5B3E2B"
-            strokeWidth="1.4"
+            stroke="#334155"
+            strokeWidth="1.2"
           />
           <polygon
             points="100,0 100,100 50,50"
             fill={YARD_COLORS.yellow}
-            stroke="#5B3E2B"
-            strokeWidth="1.4"
+            stroke="#334155"
+            strokeWidth="1.2"
           />
           <polygon
             points="0,100 100,100 50,50"
             fill={YARD_COLORS.green}
-            stroke="#5B3E2B"
-            strokeWidth="1.4"
+            stroke="#334155"
+            strokeWidth="1.2"
           />
         </svg>
-        <div className="pointer-events-none absolute left-1/2 top-1/2 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/80 bg-slate-900/75 shadow sm:h-8 sm:w-8">
-          <Crown className="h-3.5 w-3.5 text-amber-300 sm:h-4 sm:w-4" />
-        </div>
       </div>
 
       {/* Track & Home Stretch Cells */}
@@ -165,24 +175,40 @@ const StaticLudoTrackCells = React.memo(function StaticLudoTrackCells() {
                 gridColumn: `${c + 1} / ${c + 2}`,
                 gridRow: `${r + 1} / ${r + 2}`,
                 backgroundColor: CELL_BG[cell.type] || '#FFFFFF',
-                borderColor: '#6E4F3A',
+                borderColor: '#475569',
               }}
               className="flex items-center justify-center border-[0.5px]"
             >
               {cell.icon === 'star' && (
-                <Star className="h-[62%] w-[62%] text-slate-600" strokeWidth={1.9} />
+                <Star className="h-[66%] w-[66%] text-slate-600" strokeWidth={1.6} />
               )}
-              {cell.icon === 'right' && (
-                <ArrowRight className="h-[58%] w-[58%] text-white/90" strokeWidth={2.5} />
+              {cell.entryArrow === 'right' && (
+                <ArrowRight
+                  className="h-[58%] w-[58%]"
+                  style={{ color: cell.arrowColor }}
+                  strokeWidth={2.5}
+                />
               )}
-              {cell.icon === 'down' && (
-                <ArrowDown className="h-[58%] w-[58%] text-white/90" strokeWidth={2.5} />
+              {cell.entryArrow === 'down' && (
+                <ArrowDown
+                  className="h-[58%] w-[58%]"
+                  style={{ color: cell.arrowColor }}
+                  strokeWidth={2.5}
+                />
               )}
-              {cell.icon === 'left' && (
-                <ArrowLeft className="h-[58%] w-[58%] text-white/90" strokeWidth={2.5} />
+              {cell.entryArrow === 'left' && (
+                <ArrowLeft
+                  className="h-[58%] w-[58%]"
+                  style={{ color: cell.arrowColor }}
+                  strokeWidth={2.5}
+                />
               )}
-              {cell.icon === 'up' && (
-                <ArrowUp className="h-[58%] w-[58%] text-white/90" strokeWidth={2.5} />
+              {cell.entryArrow === 'up' && (
+                <ArrowUp
+                  className="h-[58%] w-[58%]"
+                  style={{ color: cell.arrowColor }}
+                  strokeWidth={2.5}
+                />
               )}
             </div>
           );
@@ -235,7 +261,6 @@ export default function LudoBoard({
       return undefined;
     }
 
-    // Only touch running animations if at least one token progress actually changed
     let anyTokenChanged = false;
     for (const [key, nextTok] of currentMap.entries()) {
       const prevTok = prevTokensRef.current.get(key);
@@ -250,14 +275,12 @@ export default function LudoBoard({
 
     clearAnimTimers(true);
 
-    // Detect forward movements and captures
     for (const [key, nextTok] of currentMap.entries()) {
       const prevTok = prevTokensRef.current.get(key);
       if (!prevTok) continue;
 
       if (prevTok.progress !== nextTok.progress) {
         if (nextTok.progress === -1 && prevTok.progress >= 0) {
-          // Captured opponent token: flash burst at previous location
           const [r, c] = getTokenCoordinates(prevTok.color, prevTok.tokenIndex, prevTok.progress);
           const burstId = `${key}-${Date.now()}`;
           setBursts((b) => [
@@ -283,7 +306,6 @@ export default function LudoBoard({
           }
 
           if (steps.length > 1) {
-            // Animate step by step every 110ms
             steps.forEach((stepProgress, idx) => {
               const tId = setTimeout(() => {
                 setHoppingKey(key);
@@ -390,6 +412,14 @@ export default function LudoBoard({
     return result;
   }, [match?.tokens, animProgressMap]);
 
+  const playersByColor = useMemo(() => {
+    const map = {};
+    for (const p of match?.players || []) {
+      map[p.color] = p;
+    }
+    return map;
+  }, [match?.players]);
+
   const activeTurnColor = useMemo(() => {
     if (!match || match.status !== 'active') return null;
     return match.players?.find((p) => p.userId === match.currentTurnUserId)?.color || null;
@@ -403,10 +433,7 @@ export default function LudoBoard({
   }
 
   return (
-    <div
-      style={{ borderColor: '#4A3528' }}
-      className="relative mx-auto aspect-square w-full max-w-[min(540px,94vw,60dvh)] select-none overflow-hidden rounded-xl border-[3px] bg-white shadow-[0_12px_40px_rgba(0,0,0,0.6)] lg:max-w-[540px]"
-    >
+    <div className="relative mx-auto aspect-square w-full max-w-[min(540px,95vw,64dvh)] select-none overflow-hidden border-2 border-slate-900 bg-white shadow-[0_14px_42px_rgba(0,0,0,0.65)] sm:rounded-md lg:max-w-[540px]">
       {/* 15x15 Classic Ludo Grid */}
       <div
         className="grid h-full w-full"
@@ -415,10 +442,38 @@ export default function LudoBoard({
           gridTemplateRows: 'repeat(15, minmax(0, 1fr))',
         }}
       >
-        {renderYardBlock('red', '1 / 7', '1 / 7', activeTurnColor)}
-        {renderYardBlock('blue', '10 / 16', '1 / 7', activeTurnColor)}
-        {renderYardBlock('yellow', '10 / 16', '10 / 16', activeTurnColor)}
-        {renderYardBlock('green', '1 / 7', '10 / 16', activeTurnColor)}
+        {renderYardBlock(
+          'red',
+          '1 / 7',
+          '1 / 7',
+          activeTurnColor,
+          playersByColor.red,
+          playersByColor.red?.userId === currentUserId
+        )}
+        {renderYardBlock(
+          'blue',
+          '10 / 16',
+          '1 / 7',
+          activeTurnColor,
+          playersByColor.blue,
+          playersByColor.blue?.userId === currentUserId
+        )}
+        {renderYardBlock(
+          'yellow',
+          '10 / 16',
+          '10 / 16',
+          activeTurnColor,
+          playersByColor.yellow,
+          playersByColor.yellow?.userId === currentUserId
+        )}
+        {renderYardBlock(
+          'green',
+          '1 / 7',
+          '10 / 16',
+          activeTurnColor,
+          playersByColor.green,
+          playersByColor.green?.userId === currentUserId
+        )}
         <StaticLudoTrackCells />
       </div>
 
@@ -438,7 +493,7 @@ export default function LudoBoard({
         ))}
       </div>
 
-      {/* Interactive Tokens Overlay */}
+      {/* Teardrop Interactive Pawns Overlay */}
       <div className="pointer-events-none absolute inset-0">
         {positionedTokens.map((token) => {
           const isMovable =
@@ -452,9 +507,9 @@ export default function LudoBoard({
             : isHopping
               ? 1.28
               : isMovable
-                ? 1.18
+                ? 1.2
                 : token.stacked
-                  ? 0.78
+                  ? 0.8
                   : 1;
 
           return (
@@ -471,24 +526,24 @@ export default function LudoBoard({
               style={{
                 top: `${token.topPct}%`,
                 left: `${token.leftPct}%`,
-                backgroundColor: meta.hex,
-                borderColor: '#FFFFFF',
-                transform: `translate(-50%, -50%) scale(${scale})`,
+                transform: `translate(-50%, -62%) scale(${scale})`,
               }}
-              className={`touch-manipulation absolute flex h-[5.9%] w-[5.9%] min-h-[20px] min-w-[20px] items-center justify-center rounded-full border-2 shadow-[0_3px_8px_rgba(0,0,0,0.48)] transition-all duration-100 ease-out ${
+              className={`touch-manipulation absolute flex h-[6.8%] w-[5.8%] min-h-[22px] min-w-[20px] items-center justify-center transition-all duration-100 ease-out ${
                 isMovable
-                  ? 'pointer-events-auto z-30 cursor-pointer ring-2 ring-amber-300 token-movable hover:scale-125'
+                  ? 'pointer-events-auto z-30 cursor-pointer hover:scale-125'
                   : isHopping
                     ? 'pointer-events-none z-30'
                     : 'pointer-events-none z-20'
               }`}
             >
-              <span
-                className="flex h-[58%] w-[58%] items-center justify-center rounded-full text-[8px] font-black text-white shadow-inner sm:text-[10px]"
-                style={{ backgroundColor: meta.darkHex }}
-              >
-                {token.tokenIndex + 1}
-              </span>
+              {isMovable && (
+                <span className="token-movable pointer-events-none absolute bottom-[2%] h-3.5 w-3.5 rounded-full border-2 border-amber-300 bg-amber-300/35" />
+              )}
+              <LudoPawn
+                color={token.color}
+                label={String(token.tokenIndex + 1)}
+                active={isMovable}
+              />
             </button>
           );
         })}

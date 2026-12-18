@@ -14,9 +14,9 @@ import {
   VolumeX,
   Maximize2,
   Minimize2,
-  Bot,
   RotateCcw,
   SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { arenaSocket } from '../lib/ws.js';
@@ -25,6 +25,9 @@ import { COLOR_META } from '@shared/ludoEngine.ts';
 import { ludoAudio } from '../lib/ludoAudio.js';
 import LudoBoard from '../components/LudoBoard.jsx';
 import Dice3D from '../components/Dice3D.jsx';
+import LudoPawn from '../components/LudoPawn.jsx';
+
+const TILTED_BOARD_BG = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'%3E%3Cg transform='rotate(-24 110 110)' opacity='0.14'%3E%3Crect x='15' y='15' width='190' height='190' fill='none' stroke='%2393C5FD' stroke-width='2'/%3E%3Crect x='15' y='15' width='74' height='74' fill='%23F21E1E' stroke='%23FFFFFF' stroke-width='1.5'/%3E%3Crect x='131' y='15' width='74' height='74' fill='%23008CFF' stroke='%23FFFFFF' stroke-width='1.5'/%3E%3Crect x='131' y='131' width='74' height='74' fill='%23FFB000' stroke='%23FFFFFF' stroke-width='1.5'/%3E%3Crect x='15' y='131' width='74' height='74' fill='%2313C600' stroke='%23FFFFFF' stroke-width='1.5'/%3E%3Crect x='29' y='29' width='46' height='46' fill='%23FFFFFF'/%3E%3Crect x='145' y='29' width='46' height='46' fill='%23FFFFFF'/%3E%3Crect x='145' y='145' width='46' height='46' fill='%23FFFFFF'/%3E%3Crect x='29' y='145' width='46' height='46' fill='%23FFFFFF'/%3E%3C/g%3E%3C/svg%3E")`;
 
 export default function LudoPlayPage() {
   const { matchId } = useParams();
@@ -38,7 +41,7 @@ export default function LudoPlayPage() {
   const [moving, setMoving] = useState(false);
   const [confirmForfeit, setConfirmForfeit] = useState(false);
   const [showRulesModal, setShowRulesModal] = useState(false);
-  const [showFeedMobile, setShowFeedMobile] = useState(false);
+  const [showLogDrawer, setShowLogDrawer] = useState(false);
   const [soundOn, setSoundOn] = useState(() => ludoAudio.isEnabled());
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [rematchBusy, setRematchBusy] = useState(false);
@@ -101,7 +104,6 @@ export default function LudoPlayPage() {
     };
   }, [matchId]);
 
-  // Fallback sync poll (faster when Computer turn or mobile cellular)
   useEffect(() => {
     if (!matchId || match?.status === 'finished') return undefined;
     const intervalMs = match?.matchType === 'computer' ? 1200 : 2800;
@@ -119,7 +121,6 @@ export default function LudoPlayPage() {
     return () => clearInterval(timer);
   }, [matchId, match?.status, match?.matchType]);
 
-  // Sound cues on turn change & victory
   useEffect(() => {
     if (!match) return;
     const turnKey = `${match.stateVersion}-${match.currentTurnUserId}-${match.turnPhase}`;
@@ -140,7 +141,6 @@ export default function LudoPlayPage() {
     prevStatusRef.current = match.status;
   }, [match, user?.id]);
 
-  // Turn countdown timer
   useEffect(() => {
     if (!match?.turnDeadlineAt || match?.status !== 'active') {
       setSecondsLeft(0);
@@ -158,7 +158,6 @@ export default function LudoPlayPage() {
     return () => clearInterval(timer);
   }, [match?.turnDeadlineAt, match?.status]);
 
-  // Sync browser fullscreen exit via Escape/hardware back
   useEffect(() => {
     function onFsChange() {
       if (!document.fullscreenElement) {
@@ -194,7 +193,7 @@ export default function LudoPlayPage() {
           await stageRef.current.requestFullscreen();
         }
       } catch {
-        // Overlay fullscreen CSS fallback works even if browser/WebView denies native API
+        // Fallback overlay fullscreen works everywhere
       }
     } else {
       setIsFullscreen(false);
@@ -292,7 +291,7 @@ export default function LudoPlayPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-[75vh] items-center justify-center bg-slate-950 text-white">
+      <div className="flex min-h-screen items-center justify-center bg-[#06233E] text-white">
         <Loader2 className="h-8 w-8 animate-spin text-amber-400" />
       </div>
     );
@@ -300,8 +299,8 @@ export default function LudoPlayPage() {
 
   if (!match) {
     return (
-      <div className="flex min-h-[75vh] flex-col items-center justify-center bg-slate-950 px-4 py-12 text-center text-white">
-        <p className="text-rose-400">{error || 'Match not found'}</p>
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#06233E] px-4 py-12 text-center text-white">
+        <p className="text-rose-300">{error || 'Match not found'}</p>
         <Link
           to="/games/ludo"
           className="mt-4 inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white"
@@ -317,342 +316,366 @@ export default function LudoPlayPage() {
   const latestMove = match.moves?.[match.moves.length - 1];
   const rules = match.rules || {};
 
-  // Group players into top seats (Red TL, Blue TR) and bottom seats (Green BL, Yellow BR)
-  const playerByColor = Object.fromEntries((match.players || []).map((p) => [p.color, p]));
-  const topPair = ['red', 'blue'].map((c) => playerByColor[c]).filter(Boolean);
-  const bottomPair = ['green', 'yellow'].map((c) => playerByColor[c]).filter(Boolean);
+  // Put viewer ("You") on Left of bottom bar if seated, primary opponent on Right
+  const mySeat = match.players?.find((p) => p.userId === user?.id) || match.players?.[0];
+  const otherSeats = (match.players || []).filter((p) => p.userId !== mySeat?.userId);
+  const rightSeat = otherSeats[0] || match.players?.[1];
+  const extraSeats = otherSeats.slice(1);
 
-  function renderCornerSeatCard(p) {
-    const meta = COLOR_META[p.color] || COLOR_META.red;
-    const active = match.status === 'active' && match.currentTurnUserId === p.userId;
-    const homed = match.tokens.filter((t) => t.userId === p.userId && t.progress === 56).length;
-
-    return (
-      <div
-        key={p.userId}
-        style={{
-          borderColor: active ? meta.hex : 'rgba(148, 163, 184, 0.2)',
-          boxShadow: active ? `0 0 18px -2px ${meta.hex}75` : undefined,
-        }}
-        className={`flex flex-1 items-center justify-between gap-2 rounded-xl border-2 px-2.5 py-2 transition-all duration-200 ${
-          active ? 'bg-slate-800/95' : 'bg-slate-900/80 opacity-85'
-        }`}
-      >
-        <div className="flex min-w-0 items-center gap-2">
-          <div
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/70 text-[11px] font-black text-white shadow"
-            style={{ backgroundColor: meta.hex }}
-          >
-            {p.isBot ? <Bot className="h-3.5 w-3.5" /> : p.displayName[0]}
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1 truncate text-xs font-extrabold text-white">
-              <span className="truncate">{p.displayName}</span>
-              {p.userId === user?.id && (
-                <span className="rounded bg-amber-400 px-1 py-0.2 text-[8px] font-black text-slate-950">
-                  YOU
-                </span>
-              )}
-            </div>
-            <div className="text-[10px] font-semibold text-slate-300">
-              {homed}/4 Home
-            </div>
-          </div>
-        </div>
-
-        <div className="shrink-0">
-          {p.forfeited ? (
-            <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[9px] font-bold text-rose-300">
-              Out
-            </span>
-          ) : p.isBot ? (
-            <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[9px] font-bold text-cyan-300">
-              CPU
-            </span>
-          ) : p.connected ? (
-            <Wifi className="h-3.5 w-3.5 text-emerald-400" />
-          ) : (
-            <WifiOff className="h-3.5 w-3.5 text-amber-400" />
-          )}
-        </div>
-      </div>
-    );
+  function shortLabel(p) {
+    if (!p) return '';
+    if (p.userId === user?.id) return 'You';
+    if (p.isBot) return 'Com';
+    return p.displayName;
   }
+
+  function seatStats(p) {
+    if (!p) return { homed: 0, active: false, meta: COLOR_META.red };
+    return {
+      homed: match.tokens.filter((t) => t.userId === p.userId && t.progress === 56).length,
+      active: match.status === 'active' && match.currentTurnUserId === p.userId,
+      meta: COLOR_META[p.color] || COLOR_META.red,
+    };
+  }
+
+  const leftInfo = seatStats(mySeat);
+  const rightInfo = seatStats(rightSeat);
 
   return (
     <div
       ref={stageRef}
+      style={{
+        backgroundColor: '#06233E',
+        backgroundImage: `${TILTED_BOARD_BG}, radial-gradient(circle at 50% 45%, #0D4A7A 0%, #07294A 52%, #031526 100%)`,
+        backgroundSize: '220px 220px, cover',
+      }}
       className={`${
-        isFullscreen
-          ? 'fixed inset-0 z-50 overflow-y-auto bg-gradient-to-b from-slate-950 via-[#0B132B] to-slate-950 px-2.5 py-2.5 sm:px-6'
-          : 'min-h-[calc(100vh-56px)] bg-gradient-to-b from-slate-950 via-[#0B132B] to-slate-950 px-2.5 py-3 sm:px-6 sm:py-5'
-      } text-white`}
+        isFullscreen ? 'fixed inset-0 z-50 overflow-y-auto' : 'min-h-screen'
+      } flex flex-col justify-between px-2.5 py-2.5 text-white sm:px-5 sm:py-4`}
     >
-      <div className="mx-auto max-w-6xl">
-        {/* Top Gaming Header */}
-        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-slate-900/90 px-3 py-2 shadow-lg backdrop-blur">
-          <div className="flex items-center gap-2.5">
-            <Link
-              to={match.tournamentId ? '/games/ludo/tournaments' : '/games/ludo'}
-              onClick={() => ludoAudio.playClick()}
-              className="rounded-lg border border-slate-700 bg-slate-800 p-1.5 text-slate-200 hover:bg-slate-700"
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </Link>
-            <div>
-              <div className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-white sm:text-sm">
-                <span>
-                  {match.mode.toUpperCase()}{' '}
-                  {match.matchType === 'computer' ? 'VS COMPUTER' : match.matchType}
-                </span>
-              </div>
-              <div className="text-[10px] text-slate-400">
-                Turn #{match.turnNumber} &bull; #{match.id.slice(-6)}
-              </div>
+      {/* Top Minimal Floating Gaming Controls Bar */}
+      <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Link
+            to={match.tournamentId ? '/games/ludo/tournaments' : '/games/ludo'}
+            onClick={() => ludoAudio.playClick()}
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-400/50 bg-[#0A3055]/90 text-white shadow hover:bg-[#12487A]"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </Link>
+          <div className="rounded-xl border border-white/15 bg-[#0A3055]/85 px-2.5 py-1 backdrop-blur">
+            <div className="text-[11px] font-black uppercase tracking-wider text-amber-300">
+              {match.mode.toUpperCase()} {match.matchType === 'computer' ? 'VS CPU' : match.matchType}
             </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            {match.status === 'active' && (
-              <div
-                className={`flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-black ${
-                  secondsLeft <= 8
-                    ? 'bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/40 animate-pulse'
-                    : 'bg-slate-800 text-amber-300'
-                }`}
-              >
-                <Clock className="h-3.5 w-3.5" />
-                <span>{secondsLeft}s</span>
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                ludoAudio.playClick();
-                setShowRulesModal((s) => !s);
-              }}
-              title="Match Rules"
-              className="rounded-lg border border-slate-700 bg-slate-800 p-1.5 text-slate-200 hover:bg-slate-700"
-            >
-              <SlidersHorizontal className="h-4 w-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={handleToggleSound}
-              title={soundOn ? 'Sound On' : 'Sound Muted'}
-              className={`rounded-lg border p-1.5 transition ${
-                soundOn
-                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                  : 'border-slate-700 bg-slate-800 text-slate-400'
-              }`}
-            >
-              {soundOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleToggleFullscreen}
-              title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen Mode'}
-              className="rounded-lg border border-slate-700 bg-slate-800 p-1.5 text-slate-200 hover:bg-slate-700"
-            >
-              {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-            </button>
-
-            {match.status === 'active' &&
-              match.players.some((p) => p.userId === user?.id && !p.forfeited) && (
-                <button
-                  type="button"
-                  onClick={handleForfeit}
-                  className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-bold transition ${
-                    confirmForfeit
-                      ? 'border-rose-500 bg-rose-600 text-white'
-                      : 'border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
-                  }`}
-                >
-                  <Flag className="h-3.5 w-3.5" />
-                  {confirmForfeit ? 'Confirm?' : 'Quit'}
-                </button>
-              )}
+            <div className="text-[10px] text-slate-200">
+              Turn #{match.turnNumber} &bull; #{match.id.slice(-5)}
+            </div>
           </div>
         </div>
 
-        {showRulesModal && (
-          <div className="mb-2.5 flex flex-wrap items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-[11px] text-slate-200">
-            <span className="font-black text-amber-300">Active Rules:</span>
-            <span className="rounded bg-slate-800 px-2 py-0.5">
-              Timer: {rules.turnDurationSec || 35}s
-            </span>
-            <span className="rounded bg-slate-800 px-2 py-0.5">
-              Three-6s Forfeit: {rules.threeSixesForfeit !== false ? 'ON' : 'OFF'}
-            </span>
-            <span className="rounded bg-slate-800 px-2 py-0.5">
-              Bonus Turn on 6: {rules.bonusTurnOnSix !== false ? 'ON' : 'OFF'}
-            </span>
-            <span className="rounded bg-slate-800 px-2 py-0.5">
-              Bonus Turn on Capture: {rules.bonusTurnOnCapture !== false ? 'ON' : 'OFF'}
-            </span>
-            <span className="rounded bg-slate-800 px-2 py-0.5">
-              Safe Stars: {rules.safeSquaresEnabled !== false ? 'ON' : 'OFF'}
-            </span>
-            <span className="rounded bg-slate-800 px-2 py-0.5">
-              Exact Home Roll: {rules.exactHomeRequired !== false ? 'ON' : 'OFF'}
-            </span>
-          </div>
-        )}
-
-        {error && (
-          <div className="mb-2.5 rounded-xl border border-rose-500/40 bg-rose-950/70 px-4 py-2 text-xs font-semibold text-rose-200">
-            {error}
-          </div>
-        )}
-
-        {/* Main Ludo Arena Layout */}
-        <div className="grid gap-3 lg:grid-cols-12 lg:items-start lg:gap-5">
-          {/* Board Column + Mobile Ludo King Corner HUD */}
-          <div className="space-y-2 lg:col-span-7">
-            {topPair.length > 0 && (
-              <div className="flex gap-2">{topPair.map(renderCornerSeatCard)}</div>
-            )}
-
-            <LudoBoard
-              match={match}
-              currentUserId={user?.id}
-              legalMoves={match.legalMoves || []}
-              moving={moving}
-              onMoveToken={handleMoveToken}
-            />
-
-            {bottomPair.length > 0 && (
-              <div className="flex gap-2">{bottomPair.map(renderCornerSeatCard)}</div>
-            )}
-          </div>
-
-          {/* Dice Dock, Quick Move Bar & Feed */}
-          <div className="space-y-3 lg:col-span-5">
-            {/* Active Turn & Dice Control */}
+        <div className="flex items-center gap-1.5">
+          {match.status === 'active' && (
             <div
-              className="rounded-2xl border-2 bg-slate-900/95 p-3.5 shadow-xl transition-all sm:p-5"
-              style={{
-                borderColor: isMyTurn ? activeColorMeta?.hex || '#F59E0B' : '#1E293B',
-                boxShadow: isMyTurn
-                  ? `0 0 28px -8px ${activeColorMeta?.hex || '#F59E0B'}99`
-                  : undefined,
-              }}
+              className={`flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-black ${
+                secondsLeft <= 8
+                  ? 'border-rose-400 bg-rose-600/80 text-white animate-pulse'
+                  : 'border-amber-400/40 bg-[#0A3055]/90 text-amber-300'
+              }`}
             >
-              <div className="flex items-center justify-between gap-4">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="h-3 w-3 rounded-full shadow"
-                      style={{ backgroundColor: activeColorMeta?.hex || '#64748B' }}
-                    />
-                    <span className="text-[11px] font-black uppercase tracking-wider text-amber-300">
-                      {match.status === 'finished'
-                        ? 'Match Complete'
-                        : isMyTurn
-                          ? 'Your Turn!'
-                          : `${currentPlayer?.displayName || 'Opponent'}'s Turn`}
-                    </span>
-                  </div>
-                  <div className="mt-1 text-base font-black text-white sm:text-lg">
-                    {match.status === 'finished'
-                      ? `${match.standings?.[0]?.displayName || 'Winner'} Wins!`
-                      : canRoll
-                        ? 'Tap Dice to Roll'
-                        : canMove
-                          ? `Rolled ${match.lastDiceValue} — Tap a glowing token`
-                          : currentPlayer?.isBot
-                            ? 'CPU is thinking...'
-                            : match.lastDiceValue
-                              ? `Last roll: ${match.lastDiceValue}`
-                              : 'Waiting for roll...'}
-                  </div>
-                  {latestMove && (
-                    <p className="mt-1 truncate text-xs text-slate-300">{latestMove.message}</p>
-                  )}
-                </div>
-
-                <Dice3D
-                  value={match.lastDiceValue || 6}
-                  rolling={rolling}
-                  canRoll={canRoll}
-                  accentColor={activeColorMeta?.hex || '#F59E0B'}
-                  onRoll={handleRollDice}
-                />
-              </div>
-
-              {canMove && match.legalMoves?.length > 0 && (
-                <div className="mt-3.5 border-t border-slate-800 pt-3">
-                  <div className="mb-2 text-[10px] font-black uppercase tracking-wider text-amber-300">
-                    Select Token To Move
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {match.legalMoves.map((m) => (
-                      <button
-                        key={m.tokenIndex}
-                        type="button"
-                        disabled={moving}
-                        onClick={() => handleMoveToken(m.tokenIndex)}
-                        className="touch-manipulation rounded-xl border border-amber-400/50 bg-amber-400/15 px-3 py-1.5 text-xs font-extrabold text-amber-200 transition hover:bg-amber-400 hover:text-slate-950 active:scale-95 disabled:opacity-50"
-                      >
-                        Token #{m.tokenIndex + 1}{' '}
-                        {m.isExitYard
-                          ? '(Deploy)'
-                          : m.willReachHome
-                            ? '(HOME!)'
-                            : m.willCapture?.length
-                              ? '(CAPTURE!)'
-                              : `(${m.fromProgress}→${m.toProgress})`}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
+              <Clock className="h-3.5 w-3.5" />
+              <span>{secondsLeft}s</span>
             </div>
+          )}
 
-            {/* Live Match Feed (Toggleable on small phones so board stays clean) */}
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-3.5 shadow-lg">
+          <button
+            type="button"
+            onClick={() => {
+              ludoAudio.playClick();
+              setShowRulesModal((s) => !s);
+            }}
+            title="Match Rules"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-[#0A3055]/90 text-slate-100 hover:bg-[#12487A]"
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleSound}
+            title={soundOn ? 'Sound On' : 'Sound Muted'}
+            className={`flex h-9 w-9 items-center justify-center rounded-xl border transition ${
+              soundOn
+                ? 'border-emerald-400/50 bg-emerald-600/30 text-emerald-300'
+                : 'border-white/15 bg-[#0A3055]/90 text-slate-400'
+            }`}
+          >
+            {soundOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleFullscreen}
+            title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen Mode'}
+            className="hidden h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-[#0A3055]/90 text-slate-100 hover:bg-[#12487A] sm:flex"
+          >
+            {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+          </button>
+
+          {match.status === 'active' &&
+            match.players.some((p) => p.userId === user?.id && !p.forfeited) && (
               <button
                 type="button"
-                onClick={() => setShowFeedMobile((s) => !s)}
-                className="flex w-full items-center justify-between text-xs font-black uppercase tracking-wider text-slate-300 lg:cursor-default"
+                onClick={handleForfeit}
+                className={`inline-flex h-9 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-black transition ${
+                  confirmForfeit
+                    ? 'border-rose-400 bg-rose-600 text-white'
+                    : 'border-rose-400/40 bg-rose-950/60 text-rose-200 hover:bg-rose-800/70'
+                }`}
               >
-                <span className="flex items-center gap-2">
-                  <ScrollText className="h-4 w-4 text-amber-400" />
-                  Live Move Log ({match.moves?.length || 0})
-                </span>
-                <span className="text-[10px] text-amber-300 lg:hidden">
-                  {showFeedMobile ? 'Hide' : 'Show'}
-                </span>
+                <Flag className="h-3.5 w-3.5" />
+                {confirmForfeit ? 'Confirm?' : 'Quit'}
               </button>
-              <div
-                className={`${
-                  showFeedMobile ? 'mt-2.5 block' : 'hidden lg:mt-2.5 lg:block'
-                } max-h-44 space-y-1.5 overflow-y-auto pr-1 text-xs`}
-              >
-                {[...(match.moves || [])].reverse().slice(0, 20).map((mv) => (
-                  <div
-                    key={mv.id}
-                    className="rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-1.5 text-slate-200"
-                  >
-                    <span className="mr-1.5 font-mono text-[10px] text-slate-500">
-                      T{mv.turnNumber}
+            )}
+        </div>
+      </div>
+
+      {/* Collapsible Active Rules Strip */}
+      {showRulesModal && (
+        <div className="mx-auto mt-2 flex w-full max-w-3xl flex-wrap items-center gap-1.5 rounded-xl border border-amber-400/40 bg-[#0A3055]/95 px-3 py-2 text-[11px] text-slate-100">
+          <span className="font-black text-amber-300">Rules:</span>
+          <span className="rounded bg-black/30 px-2 py-0.5">Timer {rules.turnDurationSec || 35}s</span>
+          <span className="rounded bg-black/30 px-2 py-0.5">
+            3×6 Forfeit: {rules.threeSixesForfeit !== false ? 'ON' : 'OFF'}
+          </span>
+          <span className="rounded bg-black/30 px-2 py-0.5">
+            Capture Bonus: {rules.bonusTurnOnCapture !== false ? 'ON' : 'OFF'}
+          </span>
+          <span className="rounded bg-black/30 px-2 py-0.5">
+            Exact Home: {rules.exactHomeRequired !== false ? 'ON' : 'OFF'}
+          </span>
+        </div>
+      )}
+
+      {error && (
+        <div className="mx-auto mt-2 w-full max-w-3xl rounded-xl border border-rose-400/50 bg-rose-950/80 px-3 py-1.5 text-center text-xs font-bold text-rose-200">
+          {error}
+        </div>
+      )}
+
+      {/* Center Stage: Extra Seats (for 3P/4P) + Classic Square Ludo Board */}
+      <div className="mx-auto my-auto flex w-full max-w-3xl flex-col items-center justify-center py-2">
+        {extraSeats.length > 0 && (
+          <div className="mb-2 flex w-full max-w-[540px] gap-2">
+            {extraSeats.map((p) => {
+              const info = seatStats(p);
+              return (
+                <div
+                  key={p.userId}
+                  style={{ borderColor: info.active ? info.meta.hex : 'rgba(250,204,21,0.35)' }}
+                  className={`flex flex-1 items-center justify-between rounded-xl border-2 bg-[#0D3C6B]/90 px-2.5 py-1.5 ${
+                    info.active ? 'ring-2 ring-amber-300' : 'opacity-85'
+                  }`}
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <div className="h-6 w-5 shrink-0">
+                      <LudoPawn color={p.color} active={info.active} />
+                    </div>
+                    <span className="truncate text-xs font-black text-amber-300">
+                      {shortLabel(p)}
                     </span>
-                    {mv.message}
                   </div>
-                ))}
+                  <span className="text-[10px] font-bold text-white/90">{info.homed}/4</span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <LudoBoard
+          match={match}
+          currentUserId={user?.id}
+          legalMoves={match.legalMoves || []}
+          moving={moving}
+          onMoveToken={handleMoveToken}
+        />
+
+        {/* Quick Move Token Chips (appear only when you have multiple legal moves) */}
+        {canMove && match.legalMoves?.length > 0 && (
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
+            {match.legalMoves.map((m) => (
+              <button
+                key={m.tokenIndex}
+                type="button"
+                disabled={moving}
+                onClick={() => handleMoveToken(m.tokenIndex)}
+                className="touch-manipulation rounded-full border border-amber-300 bg-amber-400 px-3 py-1 text-[11px] font-black text-slate-950 shadow transition hover:bg-amber-300 active:scale-95 disabled:opacity-50"
+              >
+                Pawn #{m.tokenIndex + 1}{' '}
+                {m.isExitYard
+                  ? 'Deploy'
+                  : m.willReachHome
+                    ? 'HOME!'
+                    : m.willCapture?.length
+                      ? 'CAPTURE!'
+                      : `+${match.lastDiceValue}`}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Bottom Classic Golden-Bordered [Pawn | You | DICE | Opponent | Pawn] Dock Bar */}
+      <div className="mx-auto w-full max-w-[540px] space-y-1.5">
+        <div className="flex items-center justify-between px-1">
+          <button
+            type="button"
+            onClick={() => {
+              ludoAudio.playClick();
+              setShowLogDrawer(true);
+            }}
+            title="Live Move Log"
+            className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-amber-400 bg-[#0D3C6B] text-amber-300 shadow-lg hover:bg-[#15528D]"
+          >
+            <ScrollText className="h-4 w-4" />
+          </button>
+
+          <div className="truncate px-2 text-center text-[11px] font-extrabold text-amber-200 drop-shadow">
+            {match.status === 'finished'
+              ? `${match.standings?.[0]?.displayName || 'Winner'} Wins!`
+              : canRoll
+                ? 'Your Turn — Tap Dice!'
+                : canMove
+                  ? `Rolled ${match.lastDiceValue} — Tap a glowing pawn`
+                  : currentPlayer?.isBot
+                    ? 'Computer rolling...'
+                    : latestMove?.message || `${currentPlayer?.displayName || 'Opponent'}'s Turn`}
+          </div>
+
+          <div className="w-8 text-right">
+            {rightSeat && !rightSeat.isBot && (
+              rightSeat.connected ? (
+                <Wifi className="ml-auto h-3.5 w-3.5 text-emerald-400" />
+              ) : (
+                <WifiOff className="ml-auto h-3.5 w-3.5 text-amber-400" />
+              )
+            )}
+          </div>
+        </div>
+
+        {/* Classic Mobile Ludo Dock Bar matching Image 2 */}
+        <div className="relative flex items-center justify-between rounded-2xl border-2 border-amber-400 bg-gradient-to-b from-[#1E64B5] via-[#12488C] to-[#0B2D5C] px-2.5 py-2 shadow-[0_8px_28px_rgba(0,0,0,0.65)] sm:px-4">
+          {/* Left Player Slot (You) */}
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <div
+              className={`relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 bg-[#09244A] p-1.5 transition-all ${
+                leftInfo.active
+                  ? 'border-amber-300 ring-2 ring-white shadow-[0_0_16px_rgba(255,255,255,0.8)]'
+                  : 'border-white/30'
+              }`}
+            >
+              {mySeat && (
+                <LudoPawn color={mySeat.color} active={leftInfo.active} />
+              )}
+            </div>
+            <div className="min-w-0">
+              <div
+                className="truncate text-base font-black tracking-wide text-amber-400 sm:text-lg"
+                style={{ textShadow: '0 2px 3px rgba(0,0,0,0.85)' }}
+              >
+                {shortLabel(mySeat)}
+              </div>
+              <div className="text-[10px] font-bold text-cyan-100">
+                {leftInfo.homed}/4 Home
               </div>
             </div>
+          </div>
+
+          {/* Center Interactive Dice Pedestal */}
+          <div
+            className="mx-2 flex shrink-0 items-center justify-center rounded-2xl border-2 p-1 shadow-inner transition-colors"
+            style={{
+              backgroundColor: activeColorMeta?.hex || '#13C600',
+              borderColor: canRoll ? '#FDE047' : '#0F172A',
+              boxShadow: canRoll ? `0 0 22px ${activeColorMeta?.hex || '#13C600'}` : undefined,
+            }}
+          >
+            <Dice3D
+              value={match.lastDiceValue || 6}
+              rolling={rolling}
+              canRoll={canRoll}
+              accentColor={activeColorMeta?.hex || '#FACC15'}
+              onRoll={handleRollDice}
+            />
+          </div>
+
+          {/* Right Player Slot (Opponent / Computer) */}
+          <div className="flex min-w-0 flex-1 items-center justify-end gap-2 text-right">
+            {rightSeat && (
+              <>
+                <div className="min-w-0">
+                  <div
+                    className="truncate text-base font-black tracking-wide text-amber-400 sm:text-lg"
+                    style={{ textShadow: '0 2px 3px rgba(0,0,0,0.85)' }}
+                  >
+                    {shortLabel(rightSeat)}
+                  </div>
+                  <div className="text-[10px] font-bold text-cyan-100">
+                    {rightInfo.homed}/4 Home
+                  </div>
+                </div>
+                <div
+                  className={`relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 bg-[#09244A] p-1.5 transition-all ${
+                    rightInfo.active
+                      ? 'border-amber-300 ring-2 ring-white shadow-[0_0_16px_rgba(255,255,255,0.8)]'
+                      : 'border-white/30'
+                  }`}
+                >
+                  <LudoPawn color={rightSeat.color} active={rightInfo.active} />
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>
 
+      {/* Live Move Log Modal Drawer */}
+      {showLogDrawer && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 backdrop-blur-sm sm:items-center">
+          <div className="w-full max-w-md rounded-2xl border border-amber-400/50 bg-[#0A2547] p-4 text-white shadow-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-amber-300">
+                <ScrollText className="h-4 w-4" />
+                Live Match Feed ({match.moves?.length || 0})
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowLogDrawer(false)}
+                className="rounded-lg bg-white/10 p-1 text-slate-200 hover:bg-white/20"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1 text-xs">
+              {[...(match.moves || [])].reverse().slice(0, 25).map((mv) => (
+                <div
+                  key={mv.id}
+                  className="rounded-lg border border-white/10 bg-black/25 px-3 py-1.5 text-slate-100"
+                >
+                  <span className="mr-1.5 font-mono text-[10px] text-amber-300">
+                    T{mv.turnNumber}
+                  </span>
+                  {mv.message}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Victory Celebration Modal */}
       {match.status === 'finished' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-md">
-          <div className="w-full max-w-md rounded-3xl border border-amber-400/40 bg-gradient-to-b from-slate-900 to-slate-950 p-6 text-white shadow-[0_0_50px_rgba(245,158,11,0.3)]">
+          <div className="w-full max-w-md rounded-3xl border border-amber-400/50 bg-gradient-to-b from-[#0C356A] to-[#051B38] p-6 text-white shadow-[0_0_50px_rgba(245,158,11,0.35)]">
             <div className="flex flex-col items-center text-center">
               <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-300 to-amber-500 text-slate-950 shadow-lg">
                 <Trophy className="h-9 w-9" />
@@ -664,7 +687,7 @@ export default function LudoPlayPage() {
                     : 'VICTORY! +50 COINS'
                   : 'MATCH FINISHED'}
               </h2>
-              <p className="mt-1 text-xs text-slate-300">
+              <p className="mt-1 text-xs text-slate-200">
                 {match.matchType === 'computer'
                   ? 'Practice match completed and saved to your history.'
                   : 'Match result, Arena Coins & ELO rating recorded automatically.'}
@@ -677,19 +700,18 @@ export default function LudoPlayPage() {
                   key={s.userId}
                   className={`flex items-center justify-between rounded-xl border p-3 ${
                     s.placement === 1
-                      ? 'border-amber-400/60 bg-amber-500/15'
-                      : 'border-slate-800 bg-slate-900/80'
+                      ? 'border-amber-400/70 bg-amber-500/20'
+                      : 'border-white/15 bg-black/25'
                   }`}
                 >
                   <div className="flex items-center gap-2.5">
-                    <span className="text-sm font-black text-amber-400">#{s.placement}</span>
-                    <span
-                      className="h-3 w-3 rounded-full"
-                      style={{ backgroundColor: COLOR_META[s.color]?.hex }}
-                    />
+                    <span className="text-sm font-black text-amber-300">#{s.placement}</span>
+                    <div className="h-6 w-5">
+                      <LudoPawn color={s.color} />
+                    </div>
                     <span className="text-sm font-bold text-white">{s.displayName}</span>
                   </div>
-                  <span className="text-xs font-semibold text-slate-300">
+                  <span className="text-xs font-semibold text-slate-200">
                     {s.homedCount}/4 Home
                   </span>
                 </div>
