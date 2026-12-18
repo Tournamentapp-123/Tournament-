@@ -102,6 +102,7 @@ export default function AdminDashboardPage() {
   const [ptPlacement, setPtPlacement] = useState(1);
   const [ptKills, setPtKills] = useState(0);
   const [topKnockoutCount, setTopKnockoutCount] = useState(6);
+  const [bulkScores, setBulkScores] = useState({});
 
   // Create Ludo Bracket Tournament
   const [ludoTitle, setLudoTitle] = useState('');
@@ -278,15 +279,17 @@ export default function AdminDashboardPage() {
     }
   }
 
-  async function handleGenerateFixtures(mode, knockoutStyle = 'full_map') {
-    if (!fixtureTrnId) return;
+  async function handleGenerateFixtures(mode, knockoutStyle = 'full_map', explicitRound) {
+    const targetId = fixtureTrnId || data?.tournaments?.[0]?.id;
+    if (!targetId) return;
     setError('');
     setNotice('');
     try {
-      await apiRequest(`/api/admin/tournaments/${fixtureTrnId}/fixtures/generate`, {
+      await apiRequest(`/api/admin/tournaments/${targetId}/fixtures/generate`, {
         method: 'POST',
         body: {
           mode,
+          roundNumber: explicitRound,
           topCount: Number(topKnockoutCount || 6),
           knockoutStyle,
         },
@@ -295,13 +298,54 @@ export default function AdminDashboardPage() {
         mode === 'league_full_map'
           ? '3 League Matches generated with Room Slots!'
           : mode === 'team_vs_team'
-            ? 'Team vs Team Bracket matchups generated!'
+            ? '4v4 Team vs Team matchups generated (auto-rotated opponents)!'
             : `Top ${topKnockoutCount} teams advanced to Knockout Finals!`
       );
       await loadAdmin();
     } catch (err) {
       setError(err.message);
     }
+  }
+
+  async function handleBulkSaveScores(activeTrn) {
+    if (!activeTrn) return;
+    const rows = Object.entries(bulkScores)
+      .filter(([, v]) => Number(v?.placement) >= 1)
+      .map(([competitorId, v]) => ({
+        competitorId,
+        placement: Number(v.placement),
+        kills: Number(v.kills || 0),
+      }));
+    if (rows.length === 0) {
+      setError('Enter Rank (#1-#12) for at least one team in the grid.');
+      return;
+    }
+    setError('');
+    try {
+      await apiRequest(`/api/admin/tournaments/${activeTrn.id}/point-entry/bulk`, {
+        method: 'POST',
+        body: { matchLabel: ptMatchLabel, rows },
+      });
+      setBulkScores({});
+      setNotice(`Saved ${rows.length} team scores for ${ptMatchLabel}!`);
+      await loadAdmin();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  function jumpToCreateFixtureRoom(activeTrn, fx) {
+    const userIds = [];
+    if (fx.teamA?.userId) userIds.push(fx.teamA.userId);
+    if (fx.teamB?.userId) userIds.push(fx.teamB.userId);
+    setRoomTrnId(activeTrn.id);
+    setRoomName(
+      `Match #${fx.matchNumber}: ${fx.teamA?.name || 'Team A'} vs ${fx.teamB?.name || 'BYE'}`
+    );
+    setRoomMap(fx.mapName || 'Clash Squad 4v4');
+    setRoomSelectedUserIds(userIds);
+    setSection('rooms');
+    setNotice('Room form pre-filled with both team captains! Enter Room ID & Password.');
   }
 
   async function handleSetFixtureWinner(fixtureId, winnerId) {
@@ -1173,9 +1217,9 @@ export default function AdminDashboardPage() {
                       onClick={() => handleGenerateFixtures('team_vs_team')}
                       className="rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-black text-white hover:bg-indigo-700"
                     >
-                      + Generate Team vs Team VS Pairs
+                      + Generate Next 4v4 League Round (Rotated VS Pairs)
                     </button>
-                    <div className="flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-1">
+                    <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-1">
                       <span className="text-[11px] font-bold text-amber-900">Top</span>
                       <input
                         type="number"
@@ -1190,7 +1234,14 @@ export default function AdminDashboardPage() {
                         onClick={() => handleGenerateFixtures('knockout_top', 'full_map')}
                         className="rounded-lg bg-amber-600 px-3 py-1 text-xs font-black text-white hover:bg-amber-700"
                       >
-                        Advance to Grand Final
+                        Full-Map Grand Final
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleGenerateFixtures('knockout_top', 'vs')}
+                        className="rounded-lg bg-purple-600 px-3 py-1 text-xs font-black text-white hover:bg-purple-700"
+                      >
+                        4v4 VS Knockouts (#1 vs #4)
                       </button>
                     </div>
                   </div>
@@ -1308,6 +1359,73 @@ export default function AdminDashboardPage() {
                       Save Match Score to Point Table
                     </button>
                   </div>
+
+                  {/* Quick All-Teams Bulk Score Grid */}
+                  {standings.length > 1 && (
+                    <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-black text-slate-800">
+                          Or Enter All {standings.length} Teams Together for &quot;{ptMatchLabel}&quot;
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleBulkSaveScores(activeTrn)}
+                          className="rounded-lg bg-blue-600 px-3 py-1.5 text-[11px] font-black text-white hover:bg-blue-700"
+                        >
+                          Save All Entered Scores (1 Tap)
+                        </button>
+                      </div>
+                      <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
+                        {standings.map((row) => {
+                          const cur = bulkScores[row.competitorKey] || {};
+                          return (
+                            <div
+                              key={row.competitorKey}
+                              className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                            >
+                              <span className="truncate text-[11px] font-bold text-slate-800">
+                                #{row.slotNumber} {row.name}
+                              </span>
+                              <div className="flex items-center gap-1">
+                                <input
+                                  type="number"
+                                  min={1}
+                                  placeholder="Rank"
+                                  value={cur.placement ?? ''}
+                                  onChange={(e) =>
+                                    setBulkScores((prev) => ({
+                                      ...prev,
+                                      [row.competitorKey]: {
+                                        ...prev[row.competitorKey],
+                                        placement: e.target.value,
+                                      },
+                                    }))
+                                  }
+                                  className="w-14 rounded border border-slate-300 px-1.5 py-1 text-center text-[11px] font-bold"
+                                />
+                                <input
+                                  type="number"
+                                  min={0}
+                                  placeholder="Kills"
+                                  value={cur.kills ?? ''}
+                                  onChange={(e) =>
+                                    setBulkScores((prev) => ({
+                                      ...prev,
+                                      [row.competitorKey]: {
+                                        ...prev[row.competitorKey],
+                                        kills: e.target.value,
+                                      },
+                                    }))
+                                  }
+                                  className="w-14 rounded border border-slate-300 px-1.5 py-1 text-center text-[11px] font-bold"
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </form>
               )}
 
@@ -1441,6 +1559,13 @@ export default function AdminDashboardPage() {
                                 BYE
                               </span>
                             )}
+                            <button
+                              type="button"
+                              onClick={() => jumpToCreateFixtureRoom(activeTrn, fx)}
+                              className="ml-auto rounded-lg bg-blue-600 px-2.5 py-1.5 text-[11px] font-black text-white hover:bg-blue-700"
+                            >
+                              Create 4v4 Room for This Match
+                            </button>
                           </div>
                         ) : (
                           <div className="mt-2 flex flex-wrap gap-1.5">
@@ -1646,6 +1771,30 @@ export default function AdminDashboardPage() {
                         className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
                       >
                         First 12
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRoomSelectedUserIds(
+                            activeRegs.filter((c) => c.status === 'registered').map((c) => c.userId)
+                          )
+                        }
+                        className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100"
+                      >
+                        Approved Only ({activeRegs.filter((c) => c.status === 'registered').length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const trnObj = data.tournaments.find((t) => t.id === roomTrnId);
+                          const qualIds = (trnObj?.standings || [])
+                            .filter((s) => s.qualified && s.userId)
+                            .map((s) => s.userId);
+                          if (qualIds.length > 0) setRoomSelectedUserIds(qualIds);
+                        }}
+                        className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-100"
+                      >
+                        Top Qualified
                       </button>
                       <button
                         type="button"

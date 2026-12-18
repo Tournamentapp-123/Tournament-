@@ -598,17 +598,35 @@ export default function TournamentHub({
                       </div>
                       {rm.credentialsVisible ? (
                         <div className="mt-2 grid grid-cols-2 gap-2 rounded-lg bg-white p-2.5 text-xs">
-                          <div>
-                            <div className="text-[10px] font-bold text-slate-400">ROOM ID</div>
-                            <div className="font-mono font-black text-slate-900">
-                              {rm.roomCodeId}
+                          <div className="flex items-center justify-between gap-1">
+                            <div>
+                              <div className="text-[10px] font-bold text-slate-400">ROOM ID</div>
+                              <div className="font-mono font-black text-slate-900">
+                                {rm.roomCodeId}
+                              </div>
                             </div>
+                            <button
+                              type="button"
+                              onClick={() => navigator.clipboard?.writeText(rm.roomCodeId)}
+                              className="rounded bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-700 hover:bg-slate-200"
+                            >
+                              Copy
+                            </button>
                           </div>
-                          <div>
-                            <div className="text-[10px] font-bold text-slate-400">PASSWORD</div>
-                            <div className="font-mono font-black text-blue-700">
-                              {rm.roomPassword}
+                          <div className="flex items-center justify-between gap-1">
+                            <div>
+                              <div className="text-[10px] font-bold text-slate-400">PASSWORD</div>
+                              <div className="font-mono font-black text-blue-700">
+                                {rm.roomPassword}
+                              </div>
                             </div>
+                            <button
+                              type="button"
+                              onClick={() => navigator.clipboard?.writeText(rm.roomPassword)}
+                              className="rounded bg-blue-50 px-2 py-1 text-[10px] font-bold text-blue-700 hover:bg-blue-100"
+                            >
+                              Copy
+                            </button>
                           </div>
                         </div>
                       ) : (

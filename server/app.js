@@ -754,6 +754,19 @@ export function createArenaServer({ dataFilePath, enableTimer = true } = {}) {
     }
   });
 
+  app.post('/api/admin/tournaments/:id/point-entry/bulk', requireAuth, requireAdmin, (req, res) => {
+    try {
+      const tournament = tournamentService.recordBulkMatchPoints(
+        req.user,
+        req.params.id,
+        req.body || {}
+      );
+      res.json({ tournament });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
   app.delete(
     '/api/admin/tournaments/:id/point-entry/:entryId',
     requireAuth,

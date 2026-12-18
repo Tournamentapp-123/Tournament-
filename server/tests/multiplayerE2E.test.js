@@ -753,6 +753,43 @@ test('Two separate player accounts: rooms, live WS gameplay, reconnection, match
     assert.equal(koRes.status, 200);
     assert.ok(koRes.data.tournament.fixtures.some((f) => f.mode === 'knockout_top'));
 
+    // Verify 4v4 Round 2 rotation, 4v4 VS Knockout & Bulk Score Save
+    const round2Res = await api(baseUrl, `/api/admin/tournaments/${leagueId}/fixtures/generate`, {
+      method: 'POST',
+      token: adminToken,
+      body: { mode: 'team_vs_team' },
+    });
+    assert.equal(round2Res.status, 200);
+    assert.ok(
+      round2Res.data.tournament.fixtures.some(
+        (f) => f.roundLabel === '4v4 League Round 2' && Boolean(f.teamA?.userId)
+      )
+    );
+
+    const vsKoRes = await api(baseUrl, `/api/admin/tournaments/${leagueId}/fixtures/generate`, {
+      method: 'POST',
+      token: adminToken,
+      body: { mode: 'knockout_top', topCount: 2, knockoutStyle: 'vs' },
+    });
+    assert.equal(vsKoRes.status, 200);
+    assert.ok(
+      vsKoRes.data.tournament.fixtures.some((f) => f.roundLabel.includes('Grand Final 4v4'))
+    );
+
+    const bulkRes = await api(baseUrl, `/api/admin/tournaments/${leagueId}/point-entry/bulk`, {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        matchLabel: 'League Match 3 (Kalahari)',
+        rows: [
+          { competitorId: vsFx.teamA.id, placement: 1, kills: 4 },
+          { competitorId: vsFx.teamB.id, placement: 2, kills: 2 },
+        ],
+      },
+    });
+    assert.equal(bulkRes.status, 200);
+    assert.equal(bulkRes.data.tournament.standings[0].matchesPlayed, 3);
+
     // Verify all dedicated SPA routes return HTTP 200 HTML from production build
     for (const route of [
       '/',

@@ -1564,6 +1564,39 @@ export function createTournamentService(store, ludoService, broadcaster) {
   }
 
   // --- LEAGUE SCHEDULING, TEAM VS TEAM BRACKETS & MULTI-MATCH POINT TABLE ---
+  function buildRoundPairs(competitors, roundNumber = 1) {
+    if (competitors.length < 2) return [];
+    if (roundNumber <= 1) {
+      const pairs = [];
+      for (let i = 0; i < competitors.length; i += 2) {
+        pairs.push([competitors[i], competitors[i + 1] || null]);
+      }
+      return pairs;
+    }
+
+    // Standard Circle-Method Round-Robin pairing so Round 2+ never repeats Round 1 opponents
+    const pool = [...competitors];
+    if (pool.length % 2 === 1) pool.push(null);
+    const n = pool.length;
+    const fixed = pool[0];
+    const rotating = pool.slice(1);
+    const shift = (roundNumber - 1) % (n - 1);
+    const rotated = [
+      ...rotating.slice(rotating.length - shift),
+      ...rotating.slice(0, rotating.length - shift),
+    ];
+    const arranged = [fixed, ...rotated];
+    const pairs = [];
+    for (let i = 0; i < n / 2; i += 1) {
+      const a = arranged[i];
+      const b = arranged[n - 1 - i];
+      if (!a && !b) continue;
+      if (!a) pairs.push([b, null]);
+      else pairs.push([a, b]);
+    }
+    return pairs;
+  }
+
   function generateTournamentFixtures(adminUser, tournamentId, payload = {}) {
     const db = store.getState();
     const trn = db.arenaTournaments.find((t) => t.id === tournamentId);
@@ -1573,6 +1606,7 @@ export function createTournamentService(store, ludoService, broadcaster) {
     const {
       mode = 'league_full_map',
       roundLabel,
+      roundNumber,
       mapNames = ['Bermuda', 'Purgatory', 'Kalahari'],
       topCount = 6,
       knockoutStyle = 'full_map',
@@ -1595,6 +1629,7 @@ export function createTournamentService(store, ludoService, broadcaster) {
           mapName: String(m).trim(),
           participants: competitors.map((c, sIdx) => ({
             competitorKey: c.competitorKey,
+            userId: c.userId,
             slotNumber: c.slotNumber || sIdx + 1,
             name: c.name,
             captainName: c.captainName,
@@ -1608,19 +1643,27 @@ export function createTournamentService(store, ludoService, broadcaster) {
       if (competitors.length < 2) {
         throw new Error('At least 2 teams or players are needed for Team vs Team matchups');
       }
-      const label = String(roundLabel || 'Team vs Team Knockout').trim().slice(0, 60);
+      const existingVsRounds = new Set(
+        trn.fixtures.filter((f) => f.mode === 'team_vs_team').map((f) => f.roundLabel)
+      ).size;
+      const effectiveRound = Number(roundNumber) > 0 ? Number(roundNumber) : existingVsRounds + 1;
+      const label = String(roundLabel || `4v4 League Round ${effectiveRound}`)
+        .trim()
+        .slice(0, 60);
       const baseNum = trn.fixtures.length + 1;
-      for (let i = 0; i < competitors.length; i += 2) {
-        const teamA = competitors[i];
-        const teamB = competitors[i + 1] || null;
+      const pairs = buildRoundPairs(competitors, effectiveRound);
+
+      pairs.forEach(([teamA, teamB], idx) => {
         trn.fixtures.push({
           id: id('fix'),
           mode: 'team_vs_team',
-          matchNumber: baseNum + Math.floor(i / 2),
+          matchNumber: baseNum + idx,
+          roundNumber: effectiveRound,
           roundLabel: label,
-          mapName: 'Clash Squad / Custom',
+          mapName: 'Clash Squad 4v4',
           teamA: {
             id: teamA.competitorKey,
+            userId: teamA.userId,
             slotNumber: teamA.slotNumber,
             name: teamA.name,
             captainName: teamA.captainName,
@@ -1628,6 +1671,7 @@ export function createTournamentService(store, ludoService, broadcaster) {
           teamB: teamB
             ? {
                 id: teamB.competitorKey,
+                userId: teamB.userId,
                 slotNumber: teamB.slotNumber,
                 name: teamB.name,
                 captainName: teamB.captainName,
@@ -1638,7 +1682,7 @@ export function createTournamentService(store, ludoService, broadcaster) {
           status: teamB ? 'scheduled' : 'completed',
           createdAt: new Date().toISOString(),
         });
-      }
+      });
     } else if (mode === 'knockout_top') {
       const standings = computeTournamentStandings(trn, db);
       const count = Math.max(2, Math.min(standings.length, Number(topCount || trn.knockoutTopCount || 6)));
@@ -1646,6 +1690,12 @@ export function createTournamentService(store, ludoService, broadcaster) {
       const finalists = standings.slice(0, count);
       if (knockoutStyle === 'vs' && finalists.length >= 2) {
         const baseNum = trn.fixtures.length + 1;
+        const stageName =
+          count === 2
+            ? 'Grand Final 4v4 (Top 2)'
+            : count === 4
+              ? '4v4 Semi-Finals (Top 4)'
+              : `4v4 Knockout Bracket (Top ${count})`;
         for (let i = 0; i < Math.floor(finalists.length / 2); i += 1) {
           const a = finalists[i];
           const b = finalists[finalists.length - 1 - i];
@@ -1653,16 +1703,18 @@ export function createTournamentService(store, ludoService, broadcaster) {
             id: id('fix'),
             mode: 'team_vs_team',
             matchNumber: baseNum + i,
-            roundLabel: String(roundLabel || `Knockout Final (Top ${count})`).trim(),
-            mapName: 'Knockout Clash',
+            roundLabel: String(roundLabel || stageName).trim(),
+            mapName: 'Clash Squad Knockout 4v4',
             teamA: {
               id: a.competitorKey,
+              userId: a.userId,
               slotNumber: a.rank,
               name: `${a.name} (#${a.rank})`,
               captainName: a.captainName,
             },
             teamB: {
               id: b.competitorKey,
+              userId: b.userId,
               slotNumber: b.rank,
               name: `${b.name} (#${b.rank})`,
               captainName: b.captainName,
@@ -1682,6 +1734,7 @@ export function createTournamentService(store, ludoService, broadcaster) {
           mapName: 'Bermuda / Kalahari Final',
           participants: finalists.map((f, idx) => ({
             competitorKey: f.competitorKey,
+            userId: f.userId,
             slotNumber: idx + 1,
             name: f.name,
             captainName: f.captainName,
@@ -1843,6 +1896,70 @@ export function createTournamentService(store, ludoService, broadcaster) {
     return enrichTournament(trn, adminUser);
   }
 
+  function recordBulkMatchPoints(adminUser, tournamentId, { matchLabel, rows = [] } = {}) {
+    const db = store.getState();
+    const trn = db.arenaTournaments.find((t) => t.id === tournamentId);
+    if (!trn) throw new Error('Tournament not found');
+    const cleanLabel = String(matchLabel || 'League Match 1').trim().slice(0, 64);
+    const competitors = getCompetitorsList(trn, db);
+    if (!Array.isArray(trn.matchEntries)) trn.matchEntries = [];
+    let updatedCount = 0;
+
+    for (const row of Array.isArray(rows) ? rows : []) {
+      const target = competitors.find(
+        (c) =>
+          c.competitorKey === row.competitorId ||
+          c.userId === row.competitorId ||
+          c.teamId === row.competitorId
+      );
+      if (!target) continue;
+      const pNum = Number(row.placement);
+      const kNum = Number(row.kills || 0);
+      if (!Number.isInteger(pNum) || pNum < 1 || !Number.isInteger(kNum) || kNum < 0) continue;
+
+      const pts = computePoints(trn, pNum, kNum);
+      const existing = trn.matchEntries.find(
+        (e) => e.matchLabel === cleanLabel && e.competitorKey === target.competitorKey
+      );
+      if (existing) {
+        existing.placement = pNum;
+        existing.kills = kNum;
+        existing.placementPoints = pts.placementPoints;
+        existing.killPoints = pts.killPoints;
+        existing.totalPoints = pts.totalPoints;
+        existing.updatedAt = new Date().toISOString();
+      } else {
+        trn.matchEntries.push({
+          id: id('mpt'),
+          matchLabel: cleanLabel,
+          competitorKey: target.competitorKey,
+          teamId: target.teamId,
+          userId: target.userId,
+          competitorName: target.name,
+          captainName: target.captainName,
+          slotNumber: target.slotNumber,
+          placement: pNum,
+          kills: kNum,
+          placementPoints: pts.placementPoints,
+          killPoints: pts.killPoints,
+          totalPoints: pts.totalPoints,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+      updatedCount += 1;
+    }
+
+    if (updatedCount === 0) {
+      throw new Error('Enter at least one valid team Rank (>=1) to save bulk scores');
+    }
+    logAdmin(adminUser.id, 'RECORD_BULK_POINTS', 'tournament', tournamentId, {
+      matchLabel: cleanLabel,
+      updatedCount,
+    });
+    store.save();
+    return enrichTournament(trn, adminUser);
+  }
+
   return {
     getGameStatsSummary,
     listTournaments,
@@ -1863,6 +1980,7 @@ export function createTournamentService(store, ludoService, broadcaster) {
     setFixtureWinner,
     deleteTournamentFixture,
     recordTournamentMatchPoint,
+    recordBulkMatchPoints,
     deleteTournamentPointEntry,
     addTeamMember,
     removeTeamMember,
