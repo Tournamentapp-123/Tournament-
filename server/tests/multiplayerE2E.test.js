@@ -621,9 +621,55 @@ test('Two separate player accounts: rooms, live WS gameplay, reconnection, match
     const deletedCupView = await api(baseUrl, `/api/tournaments/${paidCupId}`, { token: t1 });
     assert.equal(deletedCupView.status, 404);
 
+    // 12. Test Public Privacy Policy / Helpline Contact Settings & Support Tickets
+    const siteInfoRes = await api(baseUrl, '/api/public/site-info');
+    assert.equal(siteInfoRes.status, 200);
+    assert.equal(siteInfoRes.data.siteSettings.publisherName, 'ESPORTS ARENA India');
+    assert.ok(siteInfoRes.data.siteSettings.helplinePhone.includes('9827375875'));
+
+    const updateSiteRes = await api(baseUrl, '/api/admin/site-settings', {
+      method: 'PATCH',
+      token: adminToken,
+      body: { supportEmail: 'help@esportsarena.in' },
+    });
+    assert.equal(updateSiteRes.status, 200);
+    assert.equal(updateSiteRes.data.siteSettings.supportEmail, 'help@esportsarena.in');
+
+    const submitTicketRes = await api(baseUrl, '/api/public/support-tickets', {
+      method: 'POST',
+      body: {
+        name: 'Squad Captain',
+        contact: '9827375875',
+        category: 'UPI Payment / UTR Approval',
+        subject: 'Verify my squad payment',
+        message: 'UTR 435219084712 paid for Free Fire Cup.',
+      },
+    });
+    assert.equal(submitTicketRes.status, 201);
+    const ticketId = submitTicketRes.data.ticket.id;
+
+    const resolveTicketRes = await api(baseUrl, `/api/admin/support-tickets/${ticketId}`, {
+      method: 'PATCH',
+      token: adminToken,
+      body: { status: 'resolved' },
+    });
+    assert.equal(resolveTicketRes.status, 200);
+    assert.equal(resolveTicketRes.data.ticket.status, 'resolved');
+
+    const delTicketRes = await api(baseUrl, `/api/admin/support-tickets/${ticketId}`, {
+      method: 'DELETE',
+      token: adminToken,
+    });
+    assert.equal(delTicketRes.status, 200);
+    assert.equal(delTicketRes.data.ok, true);
+
     // Verify all dedicated SPA routes return HTTP 200 HTML from production build
     for (const route of [
       '/',
+      '/privacy-policy',
+      '/terms',
+      '/contact',
+      '/support',
       '/games/free-fire',
       '/games/bgmi',
       '/promotions',

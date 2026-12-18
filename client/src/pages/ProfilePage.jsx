@@ -15,6 +15,8 @@ import {
   Flame,
   Crosshair,
   Shield,
+  ShieldCheck,
+  FileText,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -56,6 +58,9 @@ export default function ProfilePage() {
     { to: '/games/ludo/history', label: 'Ludo Match History', icon: DoorOpen },
     { to: '/games/ludo/tournaments', label: 'Ludo Brackets & Leagues', icon: Trophy },
     { to: '/promotions', label: 'Announcements & Bonuses', icon: Megaphone },
+    { to: '/contact', label: 'Helpline & Contact Support', icon: Headphones },
+    { to: '/privacy-policy', label: 'Privacy Policy', icon: ShieldCheck },
+    { to: '/terms', label: 'Terms & Fair Play', icon: FileText },
   ];
 
   return (

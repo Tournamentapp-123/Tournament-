@@ -78,6 +78,17 @@ export function createStore(dataFilePath) {
         merchantName: 'ESPORTS ARENA',
         customQrUrl: '',
       },
+      siteSettings: {
+        publisherName: 'ESPORTS ARENA India',
+        appName: 'ESPORTS ARENA',
+        supportEmail: process.env.SUPPORT_EMAIL || 'support@esportsarena.in',
+        helplinePhone: process.env.HELPLINE_PHONE || '+91 9827375875',
+        whatsappNumber: process.env.WHATSAPP_NUMBER || '919827375875',
+        supportHours: '10:00 AM - 10:00 PM IST (Daily)',
+        websiteUrl: 'https://tournament-app-v8mh.onrender.com',
+        effectiveDate: '2026-12-18',
+      },
+      supportTickets: [],
     };
   }
 
@@ -207,6 +218,12 @@ export function createStore(dataFilePath) {
     if (!loaded.adminLogs) loaded.adminLogs = defaults.adminLogs;
     if (!loaded.coinTransactions) loaded.coinTransactions = [];
     if (!loaded.paymentSettings) loaded.paymentSettings = defaults.paymentSettings;
+    if (!loaded.siteSettings) {
+      loaded.siteSettings = defaults.siteSettings;
+    } else {
+      loaded.siteSettings = { ...defaults.siteSettings, ...loaded.siteSettings };
+    }
+    if (!loaded.supportTickets) loaded.supportTickets = defaults.supportTickets;
     return purgeDemoData(loaded);
   }
 

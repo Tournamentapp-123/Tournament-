@@ -1107,6 +1107,8 @@ export function createTournamentService(store, ludoService, broadcaster) {
     return {
       games: getGameStatsSummary(),
       paymentSettings: db.paymentSettings || { upiId: '', merchantName: 'ESPORTS ARENA', customQrUrl: '' },
+      siteSettings: db.siteSettings || getPublicSiteInfo().siteSettings,
+      supportTickets: (db.supportTickets || []).slice(0, 60),
       players: db.users.map((u) => ({
         ...ludoService.sanitizeUser(u),
         stats: db.stats[u.id] || null,
@@ -1292,6 +1294,124 @@ export function createTournamentService(store, ludoService, broadcaster) {
     return { ok: true, id: annId };
   }
 
+  // --- PUBLIC SITE SETTINGS, PRIVACY POLICY & HELPLINE TICKETS ---
+  function getPublicSiteInfo() {
+    const db = store.getState();
+    const s = db.siteSettings || {};
+    return {
+      siteSettings: {
+        publisherName: s.publisherName || 'ESPORTS ARENA India',
+        appName: s.appName || 'ESPORTS ARENA',
+        supportEmail: s.supportEmail || 'support@esportsarena.in',
+        helplinePhone: s.helplinePhone || '+91 9827375875',
+        whatsappNumber: s.whatsappNumber || '919827375875',
+        supportHours: s.supportHours || '10:00 AM - 10:00 PM IST (Daily)',
+        websiteUrl: s.websiteUrl || 'https://tournament-app-v8mh.onrender.com',
+        effectiveDate: s.effectiveDate || '2026-12-18',
+      },
+    };
+  }
+
+  function updateSiteSettings(adminUser, payload = {}) {
+    const db = store.getState();
+    const current = getPublicSiteInfo().siteSettings;
+    const rawWa = String(payload.whatsappNumber ?? current.whatsappNumber ?? '')
+      .replace(/[^0-9]/g, '')
+      .slice(0, 16);
+    db.siteSettings = {
+      publisherName: String(payload.publisherName ?? current.publisherName)
+        .trim()
+        .slice(0, 80) || 'ESPORTS ARENA India',
+      appName: String(payload.appName ?? current.appName)
+        .trim()
+        .slice(0, 60) || 'ESPORTS ARENA',
+      supportEmail: String(payload.supportEmail ?? current.supportEmail)
+        .trim()
+        .slice(0, 120),
+      helplinePhone: String(payload.helplinePhone ?? current.helplinePhone)
+        .trim()
+        .slice(0, 32),
+      whatsappNumber: rawWa,
+      supportHours: String(payload.supportHours ?? current.supportHours)
+        .trim()
+        .slice(0, 80),
+      websiteUrl: String(payload.websiteUrl ?? current.websiteUrl)
+        .trim()
+        .slice(0, 200),
+      effectiveDate: String(payload.effectiveDate ?? current.effectiveDate)
+        .trim()
+        .slice(0, 32),
+    };
+    logAdmin(adminUser.id, 'UPDATE_SITE_SETTINGS', 'settings', 'site', {
+      supportEmail: db.siteSettings.supportEmail,
+      helplinePhone: db.siteSettings.helplinePhone,
+    });
+    store.save();
+    return db.siteSettings;
+  }
+
+  function submitSupportTicket(user, payload = {}) {
+    const db = store.getState();
+    if (!Array.isArray(db.supportTickets)) db.supportTickets = [];
+    const name = String(payload.name || user?.displayName || '').trim().slice(0, 80);
+    const contact = String(payload.contact || '').trim().slice(0, 120);
+    const category = String(payload.category || 'General Help').trim().slice(0, 48);
+    const subject = String(payload.subject || '').trim().slice(0, 120);
+    const message = String(payload.message || '').trim().slice(0, 1200);
+    if (!name || name.length < 2) throw new Error('Please enter your name.');
+    if (!contact || contact.length < 4) {
+      throw new Error('Please enter your phone number, WhatsApp, or email so Admin can reply.');
+    }
+    if (!message || message.length < 5) {
+      throw new Error('Please describe your issue or question.');
+    }
+    const ticket = {
+      id: id('tkt'),
+      userId: user?.id || null,
+      username: user?.username || null,
+      name,
+      contact,
+      category,
+      subject: subject || category,
+      message,
+      status: 'open',
+      adminNote: '',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    db.supportTickets.unshift(ticket);
+    if (db.supportTickets.length > 200) db.supportTickets = db.supportTickets.slice(0, 200);
+    store.save();
+    return ticket;
+  }
+
+  function updateSupportTicketStatus(adminUser, ticketId, { status, adminNote } = {}) {
+    const db = store.getState();
+    if (!Array.isArray(db.supportTickets)) db.supportTickets = [];
+    const ticket = db.supportTickets.find((t) => t.id === ticketId);
+    if (!ticket) throw new Error('Support ticket not found');
+    const allowed = ['open', 'in_review', 'resolved'];
+    if (status && allowed.includes(status)) ticket.status = status;
+    if (typeof adminNote === 'string') ticket.adminNote = adminNote.trim().slice(0, 300);
+    ticket.updatedAt = new Date().toISOString();
+    logAdmin(adminUser.id, 'UPDATE_SUPPORT_TICKET', 'support_ticket', ticketId, {
+      status: ticket.status,
+    });
+    store.save();
+    return ticket;
+  }
+
+  function deleteSupportTicket(adminUser, ticketId) {
+    const db = store.getState();
+    if (!Array.isArray(db.supportTickets) || !db.supportTickets.some((t) => t.id === ticketId)) {
+      throw new Error('Support ticket not found');
+    }
+    db.supportTickets = db.supportTickets.filter((t) => t.id !== ticketId);
+    logAdmin(adminUser.id, 'DELETE_SUPPORT_TICKET', 'support_ticket', ticketId, {});
+    store.save();
+    return { ok: true, id: ticketId };
+  }
+
   return {
     getGameStatsSummary,
     listTournaments,
@@ -1303,6 +1423,11 @@ export function createTournamentService(store, ludoService, broadcaster) {
     verifyRegistrationPayment,
     deleteRegistration,
     updatePaymentSettings,
+    getPublicSiteInfo,
+    updateSiteSettings,
+    submitSupportTicket,
+    updateSupportTicketStatus,
+    deleteSupportTicket,
     addTeamMember,
     removeTeamMember,
     createMatchRoom,

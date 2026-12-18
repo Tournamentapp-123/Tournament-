@@ -489,6 +489,20 @@ export function createArenaServer({ dataFilePath, enableTimer = true } = {}) {
     res.json(ludoService.getLudoHistory(req.user.id));
   });
 
+  // --- PUBLIC SITE SETTINGS & HELPLINE SUPPORT ---
+  app.get('/api/public/site-info', (_req, res) => {
+    res.json(tournamentService.getPublicSiteInfo());
+  });
+
+  app.post('/api/public/support-tickets', optionalAuth, (req, res) => {
+    try {
+      const ticket = tournamentService.submitSupportTicket(req.user || null, req.body || {});
+      res.status(201).json({ ticket });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
   // --- COMMON TOURNAMENT SYSTEM (FREE FIRE, BGMI, LUDO) ---
   app.get('/api/tournaments', optionalAuth, (req, res) => {
     const gameSlug = req.query.game || undefined;
@@ -642,6 +656,36 @@ export function createArenaServer({ dataFilePath, enableTimer = true } = {}) {
     try {
       const paymentSettings = tournamentService.updatePaymentSettings(req.user, req.body || {});
       res.json({ paymentSettings });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.patch('/api/admin/site-settings', requireAuth, requireAdmin, (req, res) => {
+    try {
+      const siteSettings = tournamentService.updateSiteSettings(req.user, req.body || {});
+      res.json({ siteSettings });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.patch('/api/admin/support-tickets/:id', requireAuth, requireAdmin, (req, res) => {
+    try {
+      const ticket = tournamentService.updateSupportTicketStatus(
+        req.user,
+        req.params.id,
+        req.body || {}
+      );
+      res.json({ ticket });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.delete('/api/admin/support-tickets/:id', requireAuth, requireAdmin, (req, res) => {
+    try {
+      res.json(tournamentService.deleteSupportTicket(req.user, req.params.id));
     } catch (err) {
       res.status(400).json({ error: err.message });
     }

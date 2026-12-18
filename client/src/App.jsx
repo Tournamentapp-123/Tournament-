@@ -4,6 +4,7 @@ import { Loader2 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import Navbar from './components/Navbar.jsx';
 import BottomNav from './components/BottomNav.jsx';
+import Footer from './components/Footer.jsx';
 import IntroSplash from './components/IntroSplash.jsx';
 import ArenaHomePage from './pages/ArenaHomePage.jsx';
 import FreeFirePage from './pages/FreeFirePage.jsx';
@@ -19,6 +20,9 @@ import LudoPlayPage from './pages/LudoPlayPage.jsx';
 import LudoTournamentsPage from './pages/LudoTournamentsPage.jsx';
 import LudoHistoryPage from './pages/LudoHistoryPage.jsx';
 import AdminDashboardPage from './pages/AdminDashboardPage.jsx';
+import PrivacyPolicyPage from './pages/PrivacyPolicyPage.jsx';
+import TermsPage from './pages/TermsPage.jsx';
+import ContactSupportPage from './pages/ContactSupportPage.jsx';
 
 function ProtectedRoute({ children }) {
   const { user, loading } = useAuth();
@@ -123,6 +127,10 @@ function AppShell() {
           <Route path="/games/bgmi" element={<BgmiPage />} />
           <Route path="/promotions" element={<PromotionsPage />} />
           <Route path="/leaderboard" element={<LeaderboardPage />} />
+          <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+          <Route path="/terms" element={<TermsPage />} />
+          <Route path="/contact" element={<ContactSupportPage />} />
+          <Route path="/support" element={<ContactSupportPage />} />
           <Route
             path="/rewards"
             element={
@@ -189,6 +197,7 @@ function AppShell() {
           />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        {!isLudoGameScreen && <Footer />}
       </main>
       {!isLudoGameScreen && <BottomNav />}
     </div>

@@ -26,6 +26,7 @@ import {
   CheckCircle2,
   Loader2,
   Trash2,
+  Headphones,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { GAME_FORMATS } from '../lib/formats.js';
@@ -46,6 +47,7 @@ const SIDEBAR_ITEMS = [
   { key: 'banners', label: 'Banners', icon: Image },
   { key: 'announcements', label: 'Announcements', icon: Megaphone },
   { key: 'notifications', label: 'Notifications', icon: Bell },
+  { key: 'support_tickets', label: 'Helpline Tickets', icon: Headphones },
   { key: 'virtual_points', label: 'Virtual Points', icon: Coins },
   { key: 'settings', label: 'Settings', icon: Settings },
   { key: 'logs', label: 'Admin Logs', icon: ScrollText },
@@ -78,6 +80,13 @@ export default function AdminDashboardPage() {
   const [cfgUpiId, setCfgUpiId] = useState('');
   const [cfgMerchant, setCfgMerchant] = useState('ESPORTS ARENA');
   const [cfgQrUrl, setCfgQrUrl] = useState('');
+
+  // Public Helpline & Uptodown Policy Settings
+  const [sitePublisher, setSitePublisher] = useState('ESPORTS ARENA India');
+  const [siteEmail, setSiteEmail] = useState('support@esportsarena.in');
+  const [sitePhone, setSitePhone] = useState('+91 9827375875');
+  const [siteWhatsapp, setSiteWhatsapp] = useState('919827375875');
+  const [siteHours, setSiteHours] = useState('10:00 AM - 10:00 PM IST (Daily)');
 
   // Create Ludo Bracket Tournament
   const [ludoTitle, setLudoTitle] = useState('');
@@ -122,6 +131,13 @@ export default function AdminDashboardPage() {
         setCfgUpiId((prev) => prev || adm.paymentSettings.upiId || '');
         setCfgMerchant((prev) => adm.paymentSettings.merchantName || prev || 'ESPORTS ARENA');
         setCfgQrUrl((prev) => prev || adm.paymentSettings.customQrUrl || '');
+      }
+      if (adm.siteSettings) {
+        setSitePublisher(adm.siteSettings.publisherName || 'ESPORTS ARENA India');
+        setSiteEmail(adm.siteSettings.supportEmail || 'support@esportsarena.in');
+        setSitePhone(adm.siteSettings.helplinePhone || '+91 9827375875');
+        setSiteWhatsapp(adm.siteSettings.whatsappNumber || '919827375875');
+        setSiteHours(adm.siteSettings.supportHours || '10:00 AM - 10:00 PM IST (Daily)');
       }
     } catch (err) {
       setError(err.message);
@@ -213,6 +229,41 @@ export default function AdminDashboardPage() {
         body: { upiId: cfgUpiId, merchantName: cfgMerchant, customQrUrl: cfgQrUrl },
       });
       setNotice('UPI QR Payment settings saved!');
+      await loadAdmin();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleSaveSiteSettings(e) {
+    e.preventDefault();
+    setError('');
+    try {
+      await apiRequest('/api/admin/site-settings', {
+        method: 'PATCH',
+        body: {
+          publisherName: sitePublisher,
+          supportEmail: siteEmail,
+          helplinePhone: sitePhone,
+          whatsappNumber: siteWhatsapp,
+          supportHours: siteHours,
+        },
+      });
+      setNotice('Helpline & Privacy Policy contact settings saved!');
+      await loadAdmin();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleUpdateTicket(ticketId, status) {
+    setError('');
+    try {
+      await apiRequest(`/api/admin/support-tickets/${ticketId}`, {
+        method: 'PATCH',
+        body: { status },
+      });
+      setNotice(`Support ticket marked as ${status}.`);
       await loadAdmin();
     } catch (err) {
       setError(err.message);
@@ -1638,8 +1689,157 @@ export default function AdminDashboardPage() {
           </form>
         )}
 
+        {section === 'support_tickets' && (
+          <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <h2 className="text-base font-black text-slate-900">
+              Helpline &amp; Player Support Tickets ({(data.supportTickets || []).length})
+            </h2>
+            {(data.supportTickets || []).length === 0 ? (
+              <div className="rounded-xl bg-slate-50 p-4 text-xs text-slate-500">
+                No support tickets yet. Requests submitted on /contact appear here.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {data.supportTickets.map((t) => (
+                  <div
+                    key={t.id}
+                    className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="font-black text-slate-900">{t.name}</span>{' '}
+                        <span className="text-slate-500">&bull; {t.contact}</span>
+                        <span className="ml-2 rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-700">
+                          {t.category}
+                        </span>
+                      </div>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                          t.status === 'resolved'
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {t.status}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 font-bold text-slate-800">{t.subject}</div>
+                    <div className="mt-1 text-slate-600">{t.message}</div>
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                      {t.status !== 'resolved' && (
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateTicket(t.id, 'resolved')}
+                          className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white"
+                        >
+                          Mark Resolved
+                        </button>
+                      )}
+                      {renderDeleteBtn(
+                        `tkt_${t.id}`,
+                        `/api/admin/support-tickets/${t.id}`,
+                        `Ticket from ${t.name}`
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {section === 'settings' && (
           <div className="space-y-4">
+            <form
+              onSubmit={handleSaveSiteSettings}
+              className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm text-xs"
+            >
+              <h2 className="text-base font-black text-slate-900">
+                Uptodown Store, Privacy Policy &amp; Helpline Contact Settings
+              </h2>
+              <p className="text-slate-500">
+                These details are shown publicly on{' '}
+                <a href="/privacy-policy" target="_blank" rel="noreferrer" className="font-bold text-blue-600 underline">
+                  /privacy-policy
+                </a>
+                ,{' '}
+                <a href="/terms" target="_blank" rel="noreferrer" className="font-bold text-blue-600 underline">
+                  /terms
+                </a>
+                , and{' '}
+                <a href="/contact" target="_blank" rel="noreferrer" className="font-bold text-blue-600 underline">
+                  /contact
+                </a>
+                . Update your custom Support Email or Helpline Number here anytime without rebuilding the APK.
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                    Developer / Publisher Name
+                  </label>
+                  <input
+                    type="text"
+                    value={sitePublisher}
+                    onChange={(e) => setSitePublisher(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                    Official Support Email (For Uptodown &amp; Privacy Policy)
+                  </label>
+                  <input
+                    type="email"
+                    value={siteEmail}
+                    onChange={(e) => setSiteEmail(e.target.value)}
+                    placeholder="yourgmail@gmail.com"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                    Helpline Phone Number
+                  </label>
+                  <input
+                    type="text"
+                    value={sitePhone}
+                    onChange={(e) => setSitePhone(e.target.value)}
+                    placeholder="+91 9827375875"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                    WhatsApp Number (Country code + digits, e.g. 919827375875)
+                  </label>
+                  <input
+                    type="text"
+                    value={siteWhatsapp}
+                    onChange={(e) => setSiteWhatsapp(e.target.value)}
+                    placeholder="919827375875"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                  Support Hours
+                </label>
+                <input
+                  type="text"
+                  value={siteHours}
+                  onChange={(e) => setSiteHours(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <button
+                type="submit"
+                className="rounded-xl bg-indigo-600 px-5 py-2 text-xs font-black text-white"
+              >
+                Save Helpline &amp; Policy Info
+              </button>
+            </form>
+
             <form
               onSubmit={handleSavePaymentSettings}
               className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm text-xs"
