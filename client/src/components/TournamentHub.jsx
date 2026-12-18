@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
-import { GAME_HERO_IMAGES, getTournamentImage } from '../lib/gameImages.js';
+import { GAME_BANNER_IMAGES, getTournamentImage } from '../lib/gameImages.js';
 import QrCodeBox from './QrCodeBox.jsx';
 import TeamRosterBanner from './TeamRosterBanner.jsx';
 
@@ -211,32 +211,42 @@ export default function TournamentHub({
   return (
     <div className="mx-auto max-w-6xl space-y-5 px-4 py-5">
       {/* Game Header Banner */}
-      <div className={`relative overflow-hidden rounded-2xl bg-gradient-to-br ${accentGradient} p-6 text-white shadow-lg`}>
-        {GAME_HERO_IMAGES[gameSlug] && (
-          <img
-            src={GAME_HERO_IMAGES[gameSlug]}
-            alt={gameName}
-            className="pointer-events-none absolute inset-0 h-full w-full object-cover object-top"
-          />
-        )}
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-slate-950/85 via-slate-950/35 to-transparent" />
-        <div className="relative z-10 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-          <div>
-            <span className="rounded-full bg-white/15 px-3 py-0.5 text-[10px] font-black uppercase tracking-widest text-amber-300">
-              SKILL TOURNAMENT ARENA &bull; FREE ENTRY
-            </span>
-            <h1 className="mt-2 text-2xl font-black sm:text-3xl">{gameName} TOURNAMENTS</h1>
-            <p className="mt-1 text-xs text-slate-200 sm:text-sm">{tagline}</p>
+      <div className={`relative overflow-hidden rounded-2xl bg-gradient-to-br ${accentGradient} text-white shadow-lg`}>
+        {GAME_BANNER_IMAGES[gameSlug] ? (
+          <div className="relative aspect-[2/1] w-full sm:aspect-[21/9]">
+            <img
+              src={GAME_BANNER_IMAGES[gameSlug]}
+              alt={`${gameName} Official Banner`}
+              className="h-full w-full object-cover object-center"
+            />
+            {user?.role === 'admin' && (
+              <Link
+                to="/admin"
+                className="absolute bottom-3 right-3 z-10 rounded-xl bg-white/95 px-3.5 py-2 text-xs font-black text-slate-900 shadow-lg backdrop-blur-sm hover:bg-white"
+              >
+                Manage in Admin Panel
+              </Link>
+            )}
           </div>
-          {user?.role === 'admin' && (
-            <Link
-              to="/admin"
-              className="shrink-0 rounded-xl bg-white px-4 py-2 text-xs font-black text-slate-900 shadow hover:bg-slate-100"
-            >
-              Manage in Admin Panel
-            </Link>
-          )}
-        </div>
+        ) : (
+          <div className="relative z-10 flex flex-col justify-between gap-4 p-6 sm:flex-row sm:items-center">
+            <div>
+              <span className="rounded-full bg-white/15 px-3 py-0.5 text-[10px] font-black uppercase tracking-widest text-amber-300">
+                SKILL TOURNAMENT ARENA &bull; FREE ENTRY
+              </span>
+              <h1 className="mt-2 text-2xl font-black sm:text-3xl">{gameName} TOURNAMENTS</h1>
+              <p className="mt-1 text-xs text-slate-200 sm:text-sm">{tagline}</p>
+            </div>
+            {user?.role === 'admin' && (
+              <Link
+                to="/admin"
+                className="shrink-0 rounded-xl bg-white px-4 py-2 text-xs font-black text-slate-900 shadow hover:bg-slate-100"
+              >
+                Manage in Admin Panel
+              </Link>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Free Fire 12-Team Full Map League + Knockout Roadmap & Official Poster Showcase */}

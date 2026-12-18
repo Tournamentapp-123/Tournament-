@@ -124,6 +124,16 @@ export default function LudoHubPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-5 px-4 py-5">
+      <div className="overflow-hidden rounded-2xl border border-white/60 bg-slate-950 shadow-lg">
+        <div className="aspect-[2/1] w-full sm:aspect-[21/9]">
+          <img
+            src="/images/banner-ludo.jpg"
+            alt="Ludo Live Online Multiplayer"
+            className="h-full w-full object-cover object-center"
+          />
+        </div>
+      </div>
+
       {overview?.activeMatches?.length > 0 && (
         <div className="flex flex-col justify-between gap-3 rounded-2xl border border-emerald-300 bg-emerald-50 p-4 sm:flex-row sm:items-center">
           <div>

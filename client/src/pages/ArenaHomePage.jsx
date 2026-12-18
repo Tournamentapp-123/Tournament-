@@ -13,11 +13,46 @@ import {
   Users,
   Zap,
   Crosshair,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
-import { GAME_HERO_IMAGES } from '../lib/gameImages.js';
+import { GAME_HERO_IMAGES, GAME_BANNER_IMAGES } from '../lib/gameImages.js';
 import Game3DSlider from '../components/Game3DSlider.jsx';
+
+const OFFICIAL_BANNERS = [
+  {
+    id: 'official_ff_2026',
+    gameSlug: 'free-fire',
+    image: GAME_BANNER_IMAGES['free-fire'],
+    badge: 'FREE FIRE INDIA 2026',
+    title: 'FREE FIRE INDIA 2026',
+    ctaLabel: 'Explore Free Fire',
+    ctaRoute: '/games/free-fire',
+    isGraphicBanner: true,
+  },
+  {
+    id: 'official_bgmi_2026',
+    gameSlug: 'bgmi',
+    image: GAME_BANNER_IMAGES.bgmi,
+    badge: 'BATTLEGROUNDS MOBILE INDIA',
+    title: 'BGMI TOURNAMENTS 2026',
+    ctaLabel: 'Explore BGMI',
+    ctaRoute: '/games/bgmi',
+    isGraphicBanner: true,
+  },
+  {
+    id: 'official_ludo_2026',
+    gameSlug: 'ludo',
+    image: GAME_BANNER_IMAGES.ludo,
+    badge: 'LIVE ONLINE MULTIPLAYER',
+    title: 'LUDO ARENA LIVE',
+    ctaLabel: 'Play Ludo Now',
+    ctaRoute: '/games/ludo',
+    isGraphicBanner: true,
+  },
+];
 
 const EXCLUSIVE_CARDS = [
   { title: 'FF FULL MAP SOLO', to: '/games/free-fire', image: '/images/ff-solo.jpg', bg: 'from-orange-600 via-red-700 to-slate-900', tag: 'FF' },
@@ -61,23 +96,18 @@ export default function ArenaHomePage() {
       .catch(() => {});
   }, [user]);
 
+  const slideList = banners.length > 0 ? banners : OFFICIAL_BANNERS;
+
   useEffect(() => {
-    if (banners.length <= 1) return undefined;
+    if (slideList.length <= 1) return undefined;
     const timer = setInterval(() => {
-      setBannerIdx((prev) => (prev + 1) % banners.length);
+      setBannerIdx((prev) => (prev + 1) % slideList.length);
     }, 4500);
     return () => clearInterval(timer);
-  }, [banners.length]);
+  }, [slideList.length]);
 
-  const activeBanner = banners[bannerIdx % Math.max(1, banners.length)] || {
-    badge: 'FREE TO PLAY • SKILL ARENA',
-    title: 'ESPORTS ARENA',
-    highlight: 'FF • BGMI • LUDO',
-    subtitle: 'Compete across all three games for free skill points and trophies!',
-    ctaLabel: 'Explore Ludo',
-    ctaRoute: '/games/ludo',
-    gradient: 'from-slate-900 via-blue-950 to-indigo-900',
-  };
+  const activeBanner = slideList[bannerIdx % slideList.length];
+  const bannerImageUrl = activeBanner.image || GAME_BANNER_IMAGES[activeBanner.gameSlug];
 
   const currentList = (contests[contestTab] || []).filter(
     (item) => gameFilter === 'all' || item.gameSlug === gameFilter
@@ -85,49 +115,99 @@ export default function ArenaHomePage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-4">
-      {/* Promotional Banner Slider */}
+      {/* Promotional Banner Slider (Uses User's Official Game Banners) */}
       <section>
-        <div
-          onClick={() => navigate(activeBanner.ctaRoute || '/')}
-          className={`relative cursor-pointer overflow-hidden rounded-2xl bg-gradient-to-br ${activeBanner.gradient} p-5 text-white shadow-lg transition-all sm:p-7`}
-        >
-          {GAME_HERO_IMAGES[activeBanner.gameSlug] && (
-            <img
-              src={GAME_HERO_IMAGES[activeBanner.gameSlug]}
-              alt={activeBanner.title}
-              className="pointer-events-none absolute inset-0 h-full w-full object-cover object-top"
-            />
-          )}
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-slate-950/85 via-slate-950/35 to-transparent" />
-          <div className="relative z-10">
-            <span className="inline-block rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-300 backdrop-blur-sm">
-              {activeBanner.badge}
-            </span>
-            <h1 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">
-              {activeBanner.title}{' '}
-              <span className="text-amber-400">{activeBanner.highlight}</span>
-            </h1>
-            <p className="mt-1 max-w-xl text-xs text-slate-200 sm:text-sm">
-              {activeBanner.subtitle}
-            </p>
-            <div className="mt-4">
-              <span className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-extrabold text-white shadow">
-                {activeBanner.ctaLabel || 'Explore'} &rarr;
+        {activeBanner.isGraphicBanner && bannerImageUrl ? (
+          <div className="relative overflow-hidden rounded-2xl border border-white/60 bg-slate-950 shadow-xl">
+            <div
+              onClick={() => navigate(activeBanner.ctaRoute || '/')}
+              className="relative aspect-[2/1] w-full cursor-pointer sm:aspect-[21/9]"
+            >
+              <img
+                src={bannerImageUrl}
+                alt={activeBanner.title}
+                className="h-full w-full object-cover object-center transition-all duration-500"
+              />
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-slate-950/75 via-slate-950/20 to-transparent" />
+              <div className="absolute bottom-3 right-3 z-10 sm:bottom-4 sm:right-4">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-600/95 px-4 py-1.5 text-[11px] font-black text-white shadow-lg backdrop-blur-sm transition hover:bg-blue-500 sm:text-xs">
+                  {activeBanner.ctaLabel || 'Explore'} &rarr;
+                </span>
+              </div>
+            </div>
+
+            {slideList.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setBannerIdx((prev) => (prev - 1 + slideList.length) % slideList.length);
+                  }}
+                  aria-label="Previous Banner"
+                  className="absolute left-2 top-1/2 z-10 -translate-y-1/2 rounded-full bg-slate-950/55 p-1.5 text-white backdrop-blur-sm transition hover:bg-slate-950/80"
+                >
+                  <ChevronLeft className="h-4 w-4 sm:h-5 sm:w-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setBannerIdx((prev) => (prev + 1) % slideList.length);
+                  }}
+                  aria-label="Next Banner"
+                  className="absolute right-2 top-1/2 z-10 -translate-y-1/2 rounded-full bg-slate-950/55 p-1.5 text-white backdrop-blur-sm transition hover:bg-slate-950/80"
+                >
+                  <ChevronRight className="h-4 w-4 sm:h-5 sm:w-5" />
+                </button>
+              </>
+            )}
+          </div>
+        ) : (
+          <div
+            onClick={() => navigate(activeBanner.ctaRoute || '/')}
+            className={`relative cursor-pointer overflow-hidden rounded-2xl bg-gradient-to-br ${
+              activeBanner.gradient || 'from-slate-900 via-blue-950 to-indigo-900'
+            } p-5 text-white shadow-lg transition-all sm:p-7`}
+          >
+            {(bannerImageUrl || GAME_HERO_IMAGES[activeBanner.gameSlug]) && (
+              <img
+                src={bannerImageUrl || GAME_HERO_IMAGES[activeBanner.gameSlug]}
+                alt={activeBanner.title}
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover object-top"
+              />
+            )}
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-slate-950/85 via-slate-950/35 to-transparent" />
+            <div className="relative z-10">
+              <span className="inline-block rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-300 backdrop-blur-sm">
+                {activeBanner.badge}
               </span>
+              <h1 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">
+                {activeBanner.title}{' '}
+                <span className="text-amber-400">{activeBanner.highlight}</span>
+              </h1>
+              <p className="mt-1 max-w-xl text-xs text-slate-200 sm:text-sm">
+                {activeBanner.subtitle}
+              </p>
+              <div className="mt-4">
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-extrabold text-white shadow">
+                  {activeBanner.ctaLabel || 'Explore'} &rarr;
+                </span>
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
-        {banners.length > 1 && (
+        {slideList.length > 1 && (
           <div className="mt-2.5 flex justify-center gap-1.5">
-            {banners.map((b, idx) => (
+            {slideList.map((b, idx) => (
               <button
                 key={b.id}
                 type="button"
                 onClick={() => setBannerIdx(idx)}
                 aria-label={`Banner ${idx + 1}`}
                 className={`h-2 rounded-full transition-all ${
-                  idx === bannerIdx ? 'w-5 bg-blue-600' : 'w-2 bg-slate-300'
+                  idx === bannerIdx ? 'w-6 bg-blue-600' : 'w-2 bg-slate-300'
                 }`}
               />
             ))}

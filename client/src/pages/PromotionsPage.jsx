@@ -26,6 +26,29 @@ export default function PromotionsPage() {
       </div>
 
       <div className="mx-auto max-w-5xl space-y-5 px-4">
+        {/* Official Game Banners */}
+        <div className="grid gap-4 md:grid-cols-3">
+          {[
+            { img: '/images/banner-free-fire.jpg', title: 'Free Fire India 2026', to: '/games/free-fire' },
+            { img: '/images/banner-bgmi.jpg', title: 'BGMI India 2026', to: '/games/bgmi' },
+            { img: '/images/banner-ludo.jpg', title: 'Ludo Online Multiplayer', to: '/games/ludo' },
+          ].map((b) => (
+            <Link
+              key={b.to}
+              to={b.to}
+              className="group overflow-hidden rounded-2xl border border-white/70 bg-slate-950 shadow-md transition hover:-translate-y-0.5 hover:shadow-xl"
+            >
+              <div className="aspect-[2/1] w-full overflow-hidden">
+                <img
+                  src={b.img}
+                  alt={b.title}
+                  className="h-full w-full object-cover object-center transition duration-500 group-hover:scale-105"
+                />
+              </div>
+            </Link>
+          ))}
+        </div>
+
         {/* Main Event Banner */}
         <div className="overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-900 p-6 text-white shadow-lg">
           <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-black uppercase text-emerald-300">

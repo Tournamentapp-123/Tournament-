@@ -4,6 +4,12 @@ export const GAME_HERO_IMAGES = {
   ludo: '/images/ludo-hero.jpg',
 };
 
+export const GAME_BANNER_IMAGES = {
+  'free-fire': '/images/banner-free-fire.jpg',
+  bgmi: '/images/banner-bgmi.jpg',
+  ludo: '/images/banner-ludo.jpg',
+};
+
 export function getTournamentImage(gameSlug, matchFormat = '') {
   const fmt = String(matchFormat).toLowerCase();
   if (gameSlug === 'free-fire') {
