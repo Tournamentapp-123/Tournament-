@@ -15,7 +15,7 @@ const GAMES = [
     slug: 'free-fire',
     name: 'FREE FIRE',
     to: '/games/free-fire',
-    image: '/images/free-fire-hero.jpg',
+    image: '/images/banner-free-fire.jpg',
     gradient: 'from-orange-500 via-red-600 to-rose-900',
     glow: 'rgba(239, 68, 68, 0.35)',
     icon: Flame,
@@ -26,7 +26,7 @@ const GAMES = [
     slug: 'bgmi',
     name: 'BGMI',
     to: '/games/bgmi',
-    image: '/images/bgmi-hero.jpg',
+    image: '/images/banner-bgmi.jpg',
     gradient: 'from-amber-500 via-yellow-600 to-slate-900',
     glow: 'rgba(245, 158, 11, 0.35)',
     icon: Crosshair,
@@ -37,7 +37,7 @@ const GAMES = [
     slug: 'ludo',
     name: 'LUDO',
     to: '/games/ludo',
-    image: '/images/ludo-hero.jpg',
+    image: '/images/banner-ludo.jpg',
     gradient: 'from-blue-600 via-indigo-600 to-violet-900',
     glow: 'rgba(37, 99, 235, 0.35)',
     icon: Dice5,
@@ -120,7 +120,7 @@ export default function Game3DSlider({ gamesSummary = {} }) {
       <div
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
-        className="perspective-3d-stage relative mt-4 h-[395px] w-full overflow-hidden sm:h-[415px]"
+        className="perspective-3d-stage relative mt-4 h-[435px] w-full overflow-hidden sm:h-[455px]"
       >
         {GAMES.map((g, idx) => {
           const Icon = g.icon;
@@ -154,34 +154,31 @@ export default function Game3DSlider({ gamesSummary = {} }) {
                 isCenter ? 'cursor-default' : 'cursor-pointer hover:opacity-95'
               }`}
             >
-              {/* Glossy 3D Card Header Artwork */}
-              <div className={`relative h-40 overflow-hidden bg-gradient-to-br ${g.gradient} p-4 text-white`}>
+              {/* Glossy 3D Card Header Artwork (Full Clean Banner Image) */}
+              <div className={`relative aspect-[2/1] w-full overflow-hidden bg-gradient-to-br ${g.gradient}`}>
                 <img
                   src={g.image}
                   alt={g.name}
-                  className="absolute inset-0 h-full w-full object-cover object-top transition-transform duration-500"
+                  className="h-full w-full object-cover object-center transition-transform duration-500"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-transparent to-transparent" />
-                <div className="relative z-10 flex h-full flex-col justify-between">
-                  <div className="flex items-center justify-between">
-                    <span className="rounded-full border border-white/25 bg-black/45 px-2.5 py-0.5 text-[9px] font-black tracking-wider text-amber-200 backdrop-blur-sm">
-                      {g.badge}
-                    </span>
-                    <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/30 bg-black/40 shadow-inner backdrop-blur-md">
-                      <Icon className="h-5 w-5 text-white" />
-                    </div>
-                  </div>
-                  <div>
-                    <h3 className="text-2xl font-black tracking-tight drop-shadow">{g.name}</h3>
-                    <p className="mt-0.5 truncate text-[11px] font-medium text-white/90 drop-shadow">
-                      {g.modesLabel}
-                    </p>
-                  </div>
+                <div className="absolute right-2.5 top-2.5 z-10 flex h-8 w-8 items-center justify-center rounded-xl border border-white/30 bg-black/45 shadow-inner backdrop-blur-md">
+                  <Icon className="h-4 w-4 text-white" />
                 </div>
               </div>
 
+              {/* Clean Game Title & Modes Strip */}
+              <div className="flex items-center justify-between gap-2 border-b border-white/60 px-4 pt-3 pb-2">
+                <div className="min-w-0">
+                  <h3 className="text-base font-black tracking-tight text-slate-900">{g.name}</h3>
+                  <p className="truncate text-[10px] font-semibold text-slate-500">{g.modesLabel}</p>
+                </div>
+                <span className="shrink-0 rounded-full bg-blue-50 px-2 py-0.5 text-[9px] font-black text-blue-700">
+                  {g.badge}
+                </span>
+              </div>
+
               {/* Liquid Stats Grid */}
-              <div className="grid grid-cols-2 gap-2 p-4 text-xs">
+              <div className="grid grid-cols-2 gap-2 px-4 py-3 text-xs">
                 <div className="rounded-2xl border border-white/80 bg-white/65 p-2.5 backdrop-blur-sm">
                   <div className="text-[10px] font-semibold text-slate-500">Available</div>
                   <div className="text-base font-black text-slate-900">
