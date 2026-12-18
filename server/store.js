@@ -84,6 +84,9 @@ export function createStore(dataFilePath) {
         supportEmail: process.env.SUPPORT_EMAIL || 'support@esportsarena.in',
         helplinePhone: process.env.HELPLINE_PHONE || '+91 9827375875',
         whatsappNumber: process.env.WHATSAPP_NUMBER || '919827375875',
+        defaultWhatsappGroupUrl:
+          process.env.WHATSAPP_GROUP_URL ||
+          'https://chat.whatsapp.com/ICNPiLldV5K3UDhquMYiMZ?s=cl&p=a&iam=2',
         supportHours: '10:00 AM - 10:00 PM IST (Daily)',
         websiteUrl: 'https://tournament-app-v8mh.onrender.com',
         effectiveDate: '2026-12-18',

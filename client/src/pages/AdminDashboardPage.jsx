@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { GAME_FORMATS } from '../lib/formats.js';
+import TeamRosterBanner from '../components/TeamRosterBanner.jsx';
 
 const SIDEBAR_ITEMS = [
   { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -74,6 +75,9 @@ export default function AdminDashboardPage() {
   const [trnSecondPrize, setTrnSecondPrize] = useState(0);
   const [trnTeamLimit, setTrnTeamLimit] = useState(0);
   const [trnUpiId, setTrnUpiId] = useState('');
+  const [trnWhatsappUrl, setTrnWhatsappUrl] = useState(
+    'https://chat.whatsapp.com/ICNPiLldV5K3UDhquMYiMZ?s=cl&p=a&iam=2'
+  );
   const [trnDesc, setTrnDesc] = useState('');
 
   // UPI Payment Settings
@@ -86,7 +90,18 @@ export default function AdminDashboardPage() {
   const [siteEmail, setSiteEmail] = useState('support@esportsarena.in');
   const [sitePhone, setSitePhone] = useState('+91 9827375875');
   const [siteWhatsapp, setSiteWhatsapp] = useState('919827375875');
+  const [siteDefaultWaGroup, setSiteDefaultWaGroup] = useState(
+    'https://chat.whatsapp.com/ICNPiLldV5K3UDhquMYiMZ?s=cl&p=a&iam=2'
+  );
   const [siteHours, setSiteHours] = useState('10:00 AM - 10:00 PM IST (Daily)');
+
+  // Fixtures, Team vs Team & Multi-Match Point Table state
+  const [fixtureTrnId, setFixtureTrnId] = useState('');
+  const [ptMatchLabel, setPtMatchLabel] = useState('League Match 1 (Bermuda)');
+  const [ptCompetitorId, setPtCompetitorId] = useState('');
+  const [ptPlacement, setPtPlacement] = useState(1);
+  const [ptKills, setPtKills] = useState(0);
+  const [topKnockoutCount, setTopKnockoutCount] = useState(6);
 
   // Create Ludo Bracket Tournament
   const [ludoTitle, setLudoTitle] = useState('');
@@ -126,6 +141,7 @@ export default function AdminDashboardPage() {
       setData(adm);
       setLeaderboard(lb.leaderboard || []);
       if (!roomTrnId && adm.tournaments?.[0]) setRoomTrnId(adm.tournaments[0].id);
+      if (!fixtureTrnId && adm.tournaments?.[0]) setFixtureTrnId(adm.tournaments[0].id);
       if (!ptsUserId && adm.players?.[0]) setPtsUserId(adm.players[0].id);
       if (adm.paymentSettings) {
         setCfgUpiId((prev) => prev || adm.paymentSettings.upiId || '');
@@ -137,6 +153,10 @@ export default function AdminDashboardPage() {
         setSiteEmail(adm.siteSettings.supportEmail || 'support@esportsarena.in');
         setSitePhone(adm.siteSettings.helplinePhone || '+91 9827375875');
         setSiteWhatsapp(adm.siteSettings.whatsappNumber || '919827375875');
+        setSiteDefaultWaGroup(
+          adm.siteSettings.defaultWhatsappGroupUrl ||
+            'https://chat.whatsapp.com/ICNPiLldV5K3UDhquMYiMZ?s=cl&p=a&iam=2'
+        );
         setSiteHours(adm.siteSettings.supportHours || '10:00 AM - 10:00 PM IST (Daily)');
       }
     } catch (err) {
@@ -174,6 +194,7 @@ export default function AdminDashboardPage() {
           teamLimit: Number(trnTeamLimit || 0),
           playersPerTeam: Number(trnTeamLimit || 0) > 0 ? 4 : 0,
           paymentUpiId: trnUpiId.trim() || cfgUpiId.trim(),
+          whatsappGroupUrl: trnWhatsappUrl.trim() || siteDefaultWaGroup.trim(),
           description: trnDesc,
           status: 'registration_open',
         },
@@ -246,10 +267,73 @@ export default function AdminDashboardPage() {
           supportEmail: siteEmail,
           helplinePhone: sitePhone,
           whatsappNumber: siteWhatsapp,
+          defaultWhatsappGroupUrl: siteDefaultWaGroup,
           supportHours: siteHours,
         },
       });
       setNotice('Helpline & Privacy Policy contact settings saved!');
+      await loadAdmin();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleGenerateFixtures(mode, knockoutStyle = 'full_map') {
+    if (!fixtureTrnId) return;
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest(`/api/admin/tournaments/${fixtureTrnId}/fixtures/generate`, {
+        method: 'POST',
+        body: {
+          mode,
+          topCount: Number(topKnockoutCount || 6),
+          knockoutStyle,
+        },
+      });
+      setNotice(
+        mode === 'league_full_map'
+          ? '3 League Matches generated with Room Slots!'
+          : mode === 'team_vs_team'
+            ? 'Team vs Team Bracket matchups generated!'
+            : `Top ${topKnockoutCount} teams advanced to Knockout Finals!`
+      );
+      await loadAdmin();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleSetFixtureWinner(fixtureId, winnerId) {
+    if (!fixtureTrnId) return;
+    setError('');
+    try {
+      await apiRequest(`/api/admin/tournaments/${fixtureTrnId}/fixtures/${fixtureId}/winner`, {
+        method: 'POST',
+        body: { winnerId },
+      });
+      setNotice('Match winner saved & Point Table updated!');
+      await loadAdmin();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleRecordPointEntry(e) {
+    e.preventDefault();
+    if (!fixtureTrnId || !ptCompetitorId) return;
+    setError('');
+    try {
+      await apiRequest(`/api/admin/tournaments/${fixtureTrnId}/point-entry`, {
+        method: 'POST',
+        body: {
+          matchLabel: ptMatchLabel,
+          competitorId: ptCompetitorId,
+          placement: Number(ptPlacement),
+          kills: Number(ptKills),
+        },
+      });
+      setNotice(`Point Table updated for ${ptMatchLabel}!`);
       await loadAdmin();
     } catch (err) {
       setError(err.message);
@@ -641,6 +725,18 @@ export default function AdminDashboardPage() {
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
               />
             </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                WhatsApp Group Invite Link (Players tap to join after registering)
+              </label>
+              <input
+                type="text"
+                value={trnWhatsappUrl}
+                onChange={(e) => setTrnWhatsappUrl(e.target.value)}
+                placeholder="https://chat.whatsapp.com/..."
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+            </div>
           </div>
           <div className="flex gap-2">
             <input
@@ -698,6 +794,16 @@ export default function AdminDashboardPage() {
                     </option>
                   ))}
                 </select>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFixtureTrnId(t.id);
+                    setSection('matches');
+                  }}
+                  className="rounded-xl bg-indigo-50 px-3 py-1.5 text-xs font-extrabold text-indigo-700 hover:bg-indigo-100"
+                >
+                  Slots &amp; Point Table
+                </button>
                 {renderDeleteBtn(`trn-${t.id}`, `/api/admin/tournaments/${t.id}`, t.name)}
               </div>
             </div>
@@ -1009,26 +1115,353 @@ export default function AdminDashboardPage() {
           </div>
         )}
 
-        {section === 'matches' && (
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h2 className="text-base font-black text-slate-900">Scheduled &amp; Active Matches</h2>
-            <div className="mt-3 space-y-2">
-              {data.tournaments.map((t) => (
-                <div
-                  key={t.id}
-                  className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-4 py-2.5 text-xs"
-                >
-                  <div>
-                    <strong className="text-slate-900">{t.name}</strong> ({t.gameSlug})
-                  </div>
-                  <span className="font-bold text-slate-600">
-                    {t.startDate} {t.startTime} &bull; {t.status}
-                  </span>
+        {section === 'matches' && (() => {
+          const activeTrn =
+            data.tournaments.find((t) => t.id === fixtureTrnId) || data.tournaments[0] || null;
+          const standings = activeTrn?.standings || [];
+          const fixtures = activeTrn?.fixtures || [];
+          const entries = activeTrn?.matchEntries || [];
+          const competitors = standings.map((s) => ({
+            id: s.competitorKey,
+            label: `Slot #${s.slotNumber} • ${s.name} (${s.captainName})`,
+          }));
+          const effectiveCompId = competitors.some((c) => c.id === ptCompetitorId)
+            ? ptCompetitorId
+            : competitors[0]?.id || '';
+
+          return (
+            <div className="space-y-5">
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <h2 className="text-base font-black text-slate-900">
+                  Team Slots, League / VS Fixtures &amp; Live Point Table Manager
+                </h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  Select a tournament to download its 12-Team Slot Banner PNG, generate Full-Map
+                  League Matches or Team-vs-Team Brackets, record Match 1/2/3 points, and advance
+                  Top teams to Knockout Finals.
+                </p>
+
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <select
+                    value={activeTrn?.id || ''}
+                    onChange={(e) => setFixtureTrnId(e.target.value)}
+                    className="min-w-[240px] flex-1 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold"
+                  >
+                    {data.tournaments.length === 0 ? (
+                      <option value="">No tournaments created yet</option>
+                    ) : (
+                      data.tournaments.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name} ({t.gameSlug.toUpperCase()} • {t.matchFormat})
+                        </option>
+                      ))
+                    )}
+                  </select>
                 </div>
-              ))}
+
+                {activeTrn && (
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleGenerateFixtures('league_full_map')}
+                      className="rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-black text-white hover:bg-blue-700"
+                    >
+                      + Generate 3 Full-Map League Matches (Bermuda/Purgatory/Kalahari)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleGenerateFixtures('team_vs_team')}
+                      className="rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-black text-white hover:bg-indigo-700"
+                    >
+                      + Generate Team vs Team VS Pairs
+                    </button>
+                    <div className="flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-1">
+                      <span className="text-[11px] font-bold text-amber-900">Top</span>
+                      <input
+                        type="number"
+                        min={2}
+                        max={24}
+                        value={topKnockoutCount}
+                        onChange={(e) => setTopKnockoutCount(e.target.value)}
+                        className="w-12 rounded-lg border border-amber-300 bg-white px-2 py-1 text-center text-xs font-black"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleGenerateFixtures('knockout_top', 'full_map')}
+                        className="rounded-lg bg-amber-600 px-3 py-1 text-xs font-black text-white hover:bg-amber-700"
+                      >
+                        Advance to Grand Final
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {activeTrn && <TeamRosterBanner tournament={activeTrn} />}
+
+              {activeTrn && (
+                <form
+                  onSubmit={(e) => {
+                    if (!ptCompetitorId && effectiveCompId) {
+                      e.preventDefault();
+                      apiRequest(`/api/admin/tournaments/${activeTrn.id}/point-entry`, {
+                        method: 'POST',
+                        body: {
+                          matchLabel: ptMatchLabel,
+                          competitorId: effectiveCompId,
+                          placement: Number(ptPlacement),
+                          kills: Number(ptKills),
+                        },
+                      })
+                        .then(() => {
+                          setNotice(`Point Table updated for ${ptMatchLabel}!`);
+                          return loadAdmin();
+                        })
+                        .catch((err) => setError(err.message));
+                      return;
+                    }
+                    handleRecordPointEntry(e);
+                  }}
+                  className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm text-xs"
+                >
+                  <h3 className="text-sm font-black text-slate-900">
+                    Record Match Score into Multi-Match Point Table
+                  </h3>
+                  <div className="grid gap-2.5 sm:grid-cols-4">
+                    <div>
+                      <label className="mb-1 block text-[10px] font-bold text-slate-500">
+                        Match Stage
+                      </label>
+                      <input
+                        type="text"
+                        value={ptMatchLabel}
+                        onChange={(e) => setPtMatchLabel(e.target.value)}
+                        placeholder="League Match 1 (Bermuda)"
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[10px] font-bold text-slate-500">
+                        Select Team / Player
+                      </label>
+                      <select
+                        value={effectiveCompId}
+                        onChange={(e) => setPtCompetitorId(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
+                      >
+                        {competitors.length === 0 ? (
+                          <option value="">No registered teams yet</option>
+                        ) : (
+                          competitors.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.label}
+                            </option>
+                          ))
+                        )}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[10px] font-bold text-slate-500">
+                        Match Rank / Placement (#1..#12)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={ptPlacement}
+                        onChange={(e) => setPtPlacement(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[10px] font-bold text-slate-500">
+                        Team Kills
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={ptKills}
+                        onChange={(e) => setPtKills(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {['League Match 1 (Bermuda)', 'League Match 2 (Purgatory)', 'League Match 3 (Kalahari)', 'Grand Final Knockout'].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setPtMatchLabel(preset)}
+                        className={`rounded-lg px-2.5 py-1 text-[10px] font-bold ${
+                          ptMatchLabel === preset
+                            ? 'bg-slate-900 text-white'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                    <button
+                      type="submit"
+                      disabled={competitors.length === 0}
+                      className="ml-auto rounded-xl bg-emerald-600 px-4 py-2 text-xs font-black text-white disabled:opacity-50"
+                    >
+                      Save Match Score to Point Table
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* Live Calculated Standings */}
+              {activeTrn && standings.length > 0 && (
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                  <h3 className="text-sm font-black text-slate-900">
+                    Live Point Table Standings ({activeTrn.name})
+                  </h3>
+                  <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-900 text-white">
+                        <tr>
+                          <th className="px-3 py-2">Rank</th>
+                          <th className="px-3 py-2">Slot &amp; Team</th>
+                          <th className="px-3 py-2 text-center">Matches</th>
+                          <th className="px-3 py-2 text-center">Booyah</th>
+                          <th className="px-3 py-2 text-center">Kills</th>
+                          <th className="px-3 py-2 text-right">Total Pts</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {standings.map((row) => (
+                          <tr
+                            key={row.competitorKey}
+                            className={row.qualified ? 'bg-emerald-50/70' : ''}
+                          >
+                            <td className="px-3 py-2 font-black text-blue-700">#{row.rank}</td>
+                            <td className="px-3 py-2">
+                              <span className="font-black text-slate-900">{row.name}</span>{' '}
+                              <span className="text-[10px] text-slate-500">
+                                (Slot #{row.slotNumber})
+                              </span>
+                              {row.qualified && (
+                                <span className="ml-1.5 rounded bg-emerald-600 px-1.5 py-0.5 text-[9px] font-black text-white">
+                                  TOP {activeTrn.knockoutTopCount || 6}
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 text-center font-bold">{row.matchesPlayed}</td>
+                            <td className="px-3 py-2 text-center font-bold text-amber-600">
+                              {row.booyahs}
+                            </td>
+                            <td className="px-3 py-2 text-center font-bold">{row.kills}</td>
+                            <td className="px-3 py-2 text-right font-black">{row.totalPoints}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {entries.length > 0 && (
+                    <div className="mt-3 space-y-1.5">
+                      <div className="text-[11px] font-black uppercase text-slate-500">
+                        Recorded Match Score Entries
+                      </div>
+                      {entries.map((e) => (
+                        <div
+                          key={e.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs"
+                        >
+                          <span>
+                            <strong>{e.matchLabel}</strong> &bull; {e.competitorName} &bull; Rank #
+                            {e.placement} &bull; {e.kills} Kills &bull;{' '}
+                            <strong className="text-blue-700">{e.totalPoints} pts</strong>
+                          </span>
+                          {renderDeleteBtn(
+                            `pt_${e.id}`,
+                            `/api/admin/tournaments/${activeTrn.id}/point-entry/${e.id}`,
+                            `${e.matchLabel} score`
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Fixtures List (VS Winner Selector + Delete) */}
+              {activeTrn && fixtures.length > 0 && (
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                  <h3 className="text-sm font-black text-slate-900">
+                    Generated League &amp; VS Fixtures ({fixtures.length})
+                  </h3>
+                  <div className="mt-3 space-y-2.5">
+                    {fixtures.map((fx) => (
+                      <div
+                        key={fx.id}
+                        className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-black text-slate-900">
+                            Match #{fx.matchNumber} &bull; {fx.roundLabel}
+                          </span>
+                          {renderDeleteBtn(
+                            `fix_${fx.id}`,
+                            `/api/admin/tournaments/${activeTrn.id}/fixtures/${fx.id}`,
+                            `Match #${fx.matchNumber}`
+                          )}
+                        </div>
+                        {fx.mode === 'team_vs_team' ? (
+                          <div className="mt-2 flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleSetFixtureWinner(fx.id, fx.teamA.id)}
+                              className={`rounded-lg px-3 py-1.5 font-bold ${
+                                fx.winnerId === fx.teamA.id
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'border border-slate-300 bg-white text-slate-800 hover:bg-emerald-50'
+                              }`}
+                            >
+                              {fx.winnerId === fx.teamA.id ? '✓ Winner: ' : 'Set Winner: '}
+                              {fx.teamA.name}
+                            </button>
+                            <span className="font-black text-slate-400">VS</span>
+                            {fx.teamB ? (
+                              <button
+                                type="button"
+                                onClick={() => handleSetFixtureWinner(fx.id, fx.teamB.id)}
+                                className={`rounded-lg px-3 py-1.5 font-bold ${
+                                  fx.winnerId === fx.teamB.id
+                                    ? 'bg-emerald-600 text-white'
+                                    : 'border border-slate-300 bg-white text-slate-800 hover:bg-emerald-50'
+                                }`}
+                              >
+                                {fx.winnerId === fx.teamB.id ? '✓ Winner: ' : 'Set Winner: '}
+                                {fx.teamB.name}
+                              </button>
+                            ) : (
+                              <span className="rounded bg-emerald-100 px-2 py-1 font-bold text-emerald-700">
+                                BYE
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {(fx.participants || []).map((p) => (
+                              <span
+                                key={p.competitorKey}
+                                className="rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-bold"
+                              >
+                                Slot #{p.slotNumber}: {p.name}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {section === 'rooms' && (() => {
           function buildCandidates(tournamentId, searchQuery) {
@@ -1820,6 +2253,18 @@ export default function AdminDashboardPage() {
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
                   />
                 </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                  Official WhatsApp Group Invite Link (Shown to Registered Teams)
+                </label>
+                <input
+                  type="text"
+                  value={siteDefaultWaGroup}
+                  onChange={(e) => setSiteDefaultWaGroup(e.target.value)}
+                  placeholder="https://chat.whatsapp.com/..."
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                />
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-bold text-slate-600">

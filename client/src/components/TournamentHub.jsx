@@ -18,11 +18,14 @@ import {
   Map as MapIcon,
   QrCode,
   Check,
+  MessageCircle,
+  Swords,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { GAME_HERO_IMAGES, getTournamentImage } from '../lib/gameImages.js';
 import QrCodeBox from './QrCodeBox.jsx';
+import TeamRosterBanner from './TeamRosterBanner.jsx';
 
 export default function TournamentHub({
   gameSlug,
@@ -665,6 +668,18 @@ export default function TournamentHub({
                     </div>
                   )}
 
+                  {selectedTournament.whatsappGroupUrl && (
+                    <a
+                      href={selectedTournament.whatsappGroupUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-3 py-2.5 text-xs font-black text-white shadow-sm transition hover:bg-emerald-700"
+                    >
+                      <MessageCircle className="h-4 w-4" />
+                      Join Official Tournament WhatsApp Group (Slot &amp; Room Updates)
+                    </a>
+                  )}
+
                   {/* Team Roster Management if Duo/Squad/TDM */}
                   {selectedTournament.myRegistration?.teamId &&
                     (() => {
@@ -833,43 +848,44 @@ export default function TournamentHub({
                             placeholder="Team / Squad Name"
                             className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
                           />
-                          {Number(selectedTournament.entryFeeInr || 0) > 0 && (
-                            <div className="space-y-1.5 rounded-xl border border-slate-200 bg-white p-2.5">
-                              <div className="text-[10px] font-black uppercase text-slate-600">
-                                Add Teammates (Max 4 Players Total in Squad)
-                              </div>
-                              {squadMembers.map((mem, idx) => (
-                                <div key={idx} className="grid grid-cols-2 gap-1.5">
-                                  <input
-                                    type="text"
-                                    value={mem.inGameName}
-                                    onChange={(e) =>
-                                      setSquadMembers((prev) =>
-                                        prev.map((m, i) =>
-                                          i === idx ? { ...m, inGameName: e.target.value } : m
-                                        )
-                                      )
-                                    }
-                                    placeholder={`Player ${idx + 2} IGN`}
-                                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px]"
-                                  />
-                                  <input
-                                    type="text"
-                                    value={mem.inGameId}
-                                    onChange={(e) =>
-                                      setSquadMembers((prev) =>
-                                        prev.map((m, i) =>
-                                          i === idx ? { ...m, inGameId: e.target.value } : m
-                                        )
-                                      )
-                                    }
-                                    placeholder={`Player ${idx + 2} UID`}
-                                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px]"
-                                  />
-                                </div>
-                              ))}
+                          <div className="space-y-1.5 rounded-xl border border-slate-200 bg-white p-2.5">
+                            <div className="text-[10px] font-black uppercase text-slate-600">
+                              Add Teammates ({/duo/i.test(selectedTournament.matchFormat) ? 'Player 2' : 'Max 4 Players Total in Squad'}) — Optional if joining by code
                             </div>
-                          )}
+                            {(/duo/i.test(selectedTournament.matchFormat)
+                              ? squadMembers.slice(0, 1)
+                              : squadMembers
+                            ).map((mem, idx) => (
+                              <div key={idx} className="grid grid-cols-2 gap-1.5">
+                                <input
+                                  type="text"
+                                  value={mem.inGameName}
+                                  onChange={(e) =>
+                                    setSquadMembers((prev) =>
+                                      prev.map((m, i) =>
+                                        i === idx ? { ...m, inGameName: e.target.value } : m
+                                      )
+                                    )
+                                  }
+                                  placeholder={`Player ${idx + 2} IGN`}
+                                  className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px]"
+                                />
+                                <input
+                                  type="text"
+                                  value={mem.inGameId}
+                                  onChange={(e) =>
+                                    setSquadMembers((prev) =>
+                                      prev.map((m, i) =>
+                                        i === idx ? { ...m, inGameId: e.target.value } : m
+                                      )
+                                    )
+                                  }
+                                  placeholder={`Player ${idx + 2} UID`}
+                                  className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px]"
+                                />
+                              </div>
+                            ))}
+                          </div>
                         </div>
                       ) : (
                         <input
@@ -957,6 +973,137 @@ export default function TournamentHub({
               ) : (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-center text-xs font-bold text-amber-800">
                   Registration status: {selectedTournament.status.replace('_', ' ')} (Ask Admin to set status to "Registration Open" or select you in Room Management)
+                </div>
+              )}
+
+              {/* Registered Team Slots & Downloadable Team List Banner */}
+              <TeamRosterBanner tournament={selectedTournament} />
+
+              {/* WhatsApp Group Quick Invite Button */}
+              {selectedTournament.whatsappGroupUrl && !selectedTournament.isRegistered && (
+                <a
+                  href={selectedTournament.whatsappGroupUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-xs font-black text-emerald-800 transition hover:bg-emerald-100"
+                >
+                  <MessageCircle className="h-4 w-4 text-emerald-600" />
+                  Join Official WhatsApp Group for Match Schedules &amp; Room Help
+                </a>
+              )}
+
+              {/* League Schedule / Team vs Team Fixtures / Knockout Finals */}
+              {selectedTournament.fixtures?.length > 0 && (
+                <div className="space-y-2">
+                  <h3 className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-slate-700">
+                    <Swords className="h-4 w-4 text-blue-600" />
+                    League Matches &amp; Knockout Fixtures
+                  </h3>
+                  <div className="space-y-2">
+                    {selectedTournament.fixtures.map((fx) => (
+                      <div
+                        key={fx.id}
+                        className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-black text-slate-900">
+                            Match #{fx.matchNumber} &bull; {fx.roundLabel}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[9px] font-black uppercase ${
+                              fx.status === 'completed'
+                                ? 'bg-emerald-100 text-emerald-700'
+                                : 'bg-blue-100 text-blue-700'
+                            }`}
+                          >
+                            {fx.status}
+                          </span>
+                        </div>
+                        {fx.mode === 'team_vs_team' ? (
+                          <div className="mt-2 flex items-center justify-between rounded-lg bg-white px-3 py-2 font-bold">
+                            <span className={fx.winnerId === fx.teamA?.id ? 'text-emerald-700' : 'text-slate-800'}>
+                              {fx.teamA?.name}
+                            </span>
+                            <span className="rounded bg-slate-900 px-2 py-0.5 text-[10px] font-black text-amber-400">
+                              VS
+                            </span>
+                            <span className={fx.winnerId && fx.winnerId === fx.teamB?.id ? 'text-emerald-700' : 'text-slate-800'}>
+                              {fx.teamB ? fx.teamB.name : 'BYE (Auto Advance)'}
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            {(fx.participants || []).map((p) => (
+                              <span
+                                key={p.competitorKey}
+                                className="rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-bold text-slate-700"
+                              >
+                                Slot #{p.slotNumber}: {p.name}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {fx.winnerName && (
+                          <div className="mt-1.5 text-[11px] font-black text-emerald-700">
+                            Winner: {fx.winnerName}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Live Multi-Match League Point Table */}
+              {selectedTournament.standings?.some((s) => s.matchesPlayed > 0) && (
+                <div className="space-y-2">
+                  <h3 className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-slate-700">
+                    <Trophy className="h-4 w-4 text-amber-500" />
+                    Official Point Table (Top {selectedTournament.knockoutTopCount || 6} Advance to Knockout)
+                  </h3>
+                  <div className="overflow-x-auto rounded-xl border border-slate-200">
+                    <table className="w-full text-left text-[11px]">
+                      <thead className="bg-slate-900 text-white">
+                        <tr>
+                          <th className="px-2.5 py-2">#</th>
+                          <th className="px-2.5 py-2">Team / Slot</th>
+                          <th className="px-2 py-2 text-center">M</th>
+                          <th className="px-2 py-2 text-center">Booyah</th>
+                          <th className="px-2 py-2 text-center">Kills</th>
+                          <th className="px-2 py-2 text-right">Total Pts</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 bg-white">
+                        {selectedTournament.standings.map((row) => (
+                          <tr
+                            key={row.competitorKey}
+                            className={row.qualified ? 'bg-emerald-50/70 font-bold' : ''}
+                          >
+                            <td className="px-2.5 py-2 font-black text-blue-700">#{row.rank}</td>
+                            <td className="px-2.5 py-2">
+                              <div className="font-black text-slate-900">{row.name}</div>
+                              <div className="text-[9px] text-slate-500">
+                                Slot #{row.slotNumber}
+                                {row.qualified && (
+                                  <span className="ml-1.5 rounded bg-emerald-600 px-1 py-0.5 font-black text-white">
+                                    QUALIFIED
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="px-2.5 py-2 text-center font-bold">{row.matchesPlayed}</td>
+                            <td className="px-2.5 py-2 text-center font-bold text-amber-600">
+                              {row.booyahs}
+                            </td>
+                            <td className="px-2.5 py-2 text-center font-bold">{row.kills}</td>
+                            <td className="px-2.5 py-2 text-right font-black text-slate-900">
+                              {row.totalPoints}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               )}
 

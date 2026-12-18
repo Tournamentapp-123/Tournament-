@@ -663,6 +663,96 @@ test('Two separate player accounts: rooms, live WS gameplay, reconnection, match
     assert.equal(delTicketRes.status, 200);
     assert.equal(delTicketRes.data.ok, true);
 
+    // 13. Test Free Squad Tournament, WhatsApp Group Link, League & VS Fixtures + Multi-Match Point Table
+    const freeLeague = await api(baseUrl, '/api/admin/tournaments', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        gameSlug: 'free-fire',
+        name: 'Free 12-Team League Cup',
+        matchFormat: 'Full Map Squad',
+        maxParticipants: 48,
+        teamLimit: 12,
+        playersPerTeam: 4,
+        entryFeeInr: 0,
+      },
+    });
+    assert.equal(freeLeague.status, 201);
+    const leagueId = freeLeague.data.tournament.id;
+    assert.ok(freeLeague.data.tournament.whatsappGroupUrl.includes('chat.whatsapp.com'));
+
+    const team1Reg = await api(baseUrl, `/api/tournaments/${leagueId}/register`, {
+      method: 'POST',
+      token: t1,
+      body: {
+        inGameName: 'AlphaCap',
+        inGameId: '111001',
+        teamName: 'Team Alpha',
+        members: [{ inGameName: 'Alpha2', inGameId: '111002' }],
+      },
+    });
+    assert.equal(team1Reg.status, 201);
+    assert.equal(team1Reg.data.registration.status, 'registered');
+    assert.equal(team1Reg.data.tournament.teams[0].slotNumber, 1);
+
+    const team2Reg = await api(baseUrl, `/api/tournaments/${leagueId}/register`, {
+      method: 'POST',
+      token: t2,
+      body: {
+        inGameName: 'BravoCap',
+        inGameId: '222001',
+        teamName: 'Team Bravo',
+      },
+    });
+    assert.equal(team2Reg.status, 201);
+    assert.equal(team2Reg.data.tournament.teams[1].slotNumber, 2);
+
+    const genLeagueFx = await api(baseUrl, `/api/admin/tournaments/${leagueId}/fixtures/generate`, {
+      method: 'POST',
+      token: adminToken,
+      body: { mode: 'league_full_map' },
+    });
+    assert.equal(genLeagueFx.status, 200);
+    assert.equal(genLeagueFx.data.tournament.fixtures.length, 3);
+
+    const genVsFx = await api(baseUrl, `/api/admin/tournaments/${leagueId}/fixtures/generate`, {
+      method: 'POST',
+      token: adminToken,
+      body: { mode: 'team_vs_team' },
+    });
+    assert.equal(genVsFx.status, 200);
+    const vsFx = genVsFx.data.tournament.fixtures.find((f) => f.mode === 'team_vs_team');
+    assert.ok(vsFx);
+
+    // Record Match 1 + Match 2 scores -> Point Table accumulates both matches
+    const teamAId = vsFx.teamA.id;
+    const pt1 = await api(baseUrl, `/api/admin/tournaments/${leagueId}/point-entry`, {
+      method: 'POST',
+      token: adminToken,
+      body: { matchLabel: 'League Match 1 (Bermuda)', competitorId: teamAId, placement: 1, kills: 5 },
+    });
+    assert.equal(pt1.status, 200);
+
+    const pt2 = await api(baseUrl, `/api/admin/tournaments/${leagueId}/point-entry`, {
+      method: 'POST',
+      token: adminToken,
+      body: { matchLabel: 'League Match 2 (Purgatory)', competitorId: teamAId, placement: 2, kills: 3 },
+    });
+    assert.equal(pt2.status, 200);
+    const topStanding = pt2.data.tournament.standings[0];
+    assert.equal(topStanding.matchesPlayed, 2);
+    assert.equal(topStanding.booyahs, 1);
+    assert.equal(topStanding.kills, 8);
+    assert.equal(topStanding.totalPoints, 255); // (100+50) + (75+30)
+
+    const koRes = await api(baseUrl, `/api/admin/tournaments/${leagueId}/fixtures/generate`, {
+      method: 'POST',
+      token: adminToken,
+      body: { mode: 'knockout_top', topCount: 2 },
+    });
+    assert.equal(koRes.status, 200);
+    assert.ok(koRes.data.tournament.fixtures.some((f) => f.mode === 'knockout_top'));
+
     // Verify all dedicated SPA routes return HTTP 200 HTML from production build
     for (const route of [
       '/',

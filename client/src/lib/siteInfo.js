@@ -7,6 +7,8 @@ export const DEFAULT_SITE_SETTINGS = {
   supportEmail: 'support@esportsarena.in',
   helplinePhone: '+91 9827375875',
   whatsappNumber: '919827375875',
+  defaultWhatsappGroupUrl:
+    'https://chat.whatsapp.com/ICNPiLldV5K3UDhquMYiMZ?s=cl&p=a&iam=2',
   supportHours: '10:00 AM - 10:00 PM IST (Daily)',
   websiteUrl: 'https://tournament-app-v8mh.onrender.com',
   effectiveDate: '2026-12-18',

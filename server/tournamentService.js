@@ -100,6 +100,117 @@ export function createTournamentService(store, ludoService, broadcaster) {
     return summary;
   }
 
+  function getCompetitorsList(trn, db) {
+    const regs = db.registrations.filter(
+      (r) => r.tournamentId === trn.id && r.status !== 'cancelled'
+    );
+    const teams = db.teams.filter((tm) => tm.tournamentId === trn.id);
+    const isTeamMode = /duo|squad|tdm/i.test(trn.matchFormat) || teams.length > 0;
+
+    if (isTeamMode && teams.length > 0) {
+      return teams.map((tm, idx) => {
+        const capReg = regs.find((r) => r.userId === tm.captainId || r.teamId === tm.id);
+        const capUser = getUserPublic(tm.captainId);
+        return {
+          competitorKey: tm.id,
+          id: tm.id,
+          teamId: tm.id,
+          userId: tm.captainId,
+          slotNumber: tm.slotNumber || idx + 1,
+          name: tm.teamName,
+          captainName: capReg?.inGameName || capUser?.displayName || 'Captain',
+          memberCount: (tm.members || []).length,
+          status: capReg?.status || 'registered',
+        };
+      });
+    }
+
+    return regs.map((r, idx) => {
+      const usr = getUserPublic(r.userId);
+      return {
+        competitorKey: r.userId,
+        id: r.userId,
+        teamId: null,
+        userId: r.userId,
+        slotNumber: r.slotNumber || idx + 1,
+        name: r.inGameName || usr?.displayName || r.userId,
+        captainName: usr?.displayName || r.inGameName,
+        memberCount: 1,
+        status: r.status || 'registered',
+      };
+    });
+  }
+
+  function computeTournamentStandings(trn, db) {
+    const competitors = getCompetitorsList(trn, db);
+    const entries = Array.isArray(trn.matchEntries) ? trn.matchEntries : [];
+    const byKey = new Map();
+
+    for (const c of competitors) {
+      byKey.set(c.competitorKey, {
+        ...c,
+        matchesPlayed: 0,
+        booyahs: 0,
+        kills: 0,
+        placementPoints: 0,
+        killPoints: 0,
+        totalPoints: 0,
+        matchBreakdown: [],
+      });
+    }
+
+    for (const e of entries) {
+      const existing = byKey.get(e.competitorKey) || {
+        competitorKey: e.competitorKey,
+        id: e.teamId || e.userId || e.competitorKey,
+        teamId: e.teamId || null,
+        userId: e.userId || null,
+        slotNumber: e.slotNumber || 99,
+        name: e.competitorName || 'Team',
+        captainName: e.captainName || '',
+        memberCount: 1,
+        status: 'registered',
+        matchesPlayed: 0,
+        booyahs: 0,
+        kills: 0,
+        placementPoints: 0,
+        killPoints: 0,
+        totalPoints: 0,
+        matchBreakdown: [],
+      };
+      existing.matchesPlayed += 1;
+      if (Number(e.placement) === 1) existing.booyahs += 1;
+      existing.kills += Number(e.kills || 0);
+      existing.placementPoints += Number(e.placementPoints || 0);
+      existing.killPoints += Number(e.killPoints || 0);
+      existing.totalPoints += Number(e.totalPoints || 0);
+      existing.matchBreakdown.push({
+        id: e.id,
+        matchLabel: e.matchLabel,
+        placement: e.placement,
+        kills: e.kills,
+        totalPoints: e.totalPoints,
+      });
+      byKey.set(e.competitorKey, existing);
+    }
+
+    const topCutoff = Number(trn.knockoutTopCount || 6);
+    const hasScores = entries.length > 0;
+    const sorted = Array.from(byKey.values()).sort(
+      (a, b) =>
+        b.totalPoints - a.totalPoints ||
+        b.booyahs - a.booyahs ||
+        b.kills - a.kills ||
+        a.slotNumber - b.slotNumber
+    );
+
+    return sorted.map((row, idx) => ({
+      ...row,
+      rank: idx + 1,
+      qualified: hasScores && idx < topCutoff,
+    }));
+  }
+
   function enrichTournament(trn, viewerUser) {
     const db = store.getState();
     const regs = db.registrations.filter(
@@ -160,6 +271,12 @@ export function createTournamentService(store, ludoService, broadcaster) {
       stageFormat: trn.stageFormat || '',
       posterUrl: trn.posterUrl || '',
       roadmapUrl: trn.roadmapUrl || '',
+      whatsappGroupUrl:
+        trn.whatsappGroupUrl || db.siteSettings?.defaultWhatsappGroupUrl || '',
+      knockoutTopCount: Number(trn.knockoutTopCount || 6),
+      fixtures: trn.fixtures || [],
+      matchEntries: trn.matchEntries || [],
+      standings: computeTournamentStandings(trn, db),
       paymentUpiId: trn.paymentUpiId || db.paymentSettings?.upiId || '',
       paymentQrUrl: trn.paymentQrUrl || db.paymentSettings?.customQrUrl || '',
       paymentMerchantName: db.paymentSettings?.merchantName || 'ESPORTS ARENA',
@@ -179,10 +296,15 @@ export function createTournamentService(store, ludoService, broadcaster) {
             status: r.status,
             paymentStatus: r.paymentStatus,
           })),
-      teams: teams.map((tm) => ({
-        ...tm,
-        members: db.teams ? tm.members || [] : [],
-      })),
+      teams: teams.map((tm, idx) => {
+        const capReg = regs.find((r) => r.userId === tm.captainId || r.teamId === tm.id);
+        return {
+          ...tm,
+          slotNumber: tm.slotNumber || idx + 1,
+          paymentStatus: capReg?.status || 'registered',
+          members: db.teams ? tm.members || [] : [],
+        };
+      }),
       rooms,
       results,
     };
@@ -238,6 +360,8 @@ export function createTournamentService(store, ludoService, broadcaster) {
       paymentQrUrl = '',
       posterUrl = '',
       roadmapUrl = '',
+      whatsappGroupUrl = '',
+      knockoutTopCount = 6,
     } = payload || {};
 
     if (!['free-fire', 'bgmi', 'ludo'].includes(gameSlug)) {
@@ -294,6 +418,14 @@ export function createTournamentService(store, ludoService, broadcaster) {
       paymentQrUrl: String(paymentQrUrl || '').trim().slice(0, 500),
       posterUrl: String(posterUrl || '').trim().slice(0, 500),
       roadmapUrl: String(roadmapUrl || '').trim().slice(0, 500),
+      whatsappGroupUrl: String(
+        whatsappGroupUrl || db.siteSettings?.defaultWhatsappGroupUrl || ''
+      )
+        .trim()
+        .slice(0, 300),
+      knockoutTopCount: Math.max(2, Number(knockoutTopCount || 6)),
+      fixtures: [],
+      matchEntries: [],
       status,
       createdBy: adminUser.id,
       createdAt: now,
@@ -341,6 +473,10 @@ export function createTournamentService(store, ludoService, broadcaster) {
     if (updates.rules !== undefined) trn.rules = String(updates.rules);
     if (updates.rewardPoints !== undefined)
       trn.rewardPoints = Math.max(0, Number(updates.rewardPoints));
+    if (updates.whatsappGroupUrl !== undefined)
+      trn.whatsappGroupUrl = String(updates.whatsappGroupUrl).trim().slice(0, 300);
+    if (updates.knockoutTopCount !== undefined)
+      trn.knockoutTopCount = Math.max(2, Number(updates.knockoutTopCount || 6));
 
     logAdmin(adminUser.id, 'UPDATE_TOURNAMENT', 'tournament', trn.id, updates);
     store.save();
@@ -437,11 +573,17 @@ export function createTournamentService(store, ludoService, broadcaster) {
             role: 'member',
           }));
 
+        const existingTournamentTeams = db.teams.filter((tm) => tm.tournamentId === tournamentId);
+        const maxExistingSlot = existingTournamentTeams.reduce(
+          (max, tm) => Math.max(max, Number(tm.slotNumber || 0)),
+          0
+        );
         const team = {
           id: id('team'),
           tournamentId,
           gameSlug: trn.gameSlug,
           teamName: cleanTeam,
+          slotNumber: Math.max(existingTournamentTeams.length, maxExistingSlot) + 1,
           captainId: user.id,
           inviteCode: inviteCode(),
           members: [
@@ -468,6 +610,7 @@ export function createTournamentService(store, ludoService, broadcaster) {
       gameSlug: trn.gameSlug,
       userId: user.id,
       teamId,
+      slotNumber: activeRegs.length + 1,
       inGameName: String(inGameName).trim(),
       inGameId: String(inGameId).trim(),
       status: requiresApproval ? 'pending_payment' : 'registered',
@@ -1305,6 +1448,9 @@ export function createTournamentService(store, ludoService, broadcaster) {
         supportEmail: s.supportEmail || 'support@esportsarena.in',
         helplinePhone: s.helplinePhone || '+91 9827375875',
         whatsappNumber: s.whatsappNumber || '919827375875',
+        defaultWhatsappGroupUrl:
+          s.defaultWhatsappGroupUrl ||
+          'https://chat.whatsapp.com/ICNPiLldV5K3UDhquMYiMZ?s=cl&p=a&iam=2',
         supportHours: s.supportHours || '10:00 AM - 10:00 PM IST (Daily)',
         websiteUrl: s.websiteUrl || 'https://tournament-app-v8mh.onrender.com',
         effectiveDate: s.effectiveDate || '2026-12-18',
@@ -1332,6 +1478,11 @@ export function createTournamentService(store, ludoService, broadcaster) {
         .trim()
         .slice(0, 32),
       whatsappNumber: rawWa,
+      defaultWhatsappGroupUrl: String(
+        payload.defaultWhatsappGroupUrl ?? current.defaultWhatsappGroupUrl
+      )
+        .trim()
+        .slice(0, 300),
       supportHours: String(payload.supportHours ?? current.supportHours)
         .trim()
         .slice(0, 80),
@@ -1412,6 +1563,286 @@ export function createTournamentService(store, ludoService, broadcaster) {
     return { ok: true, id: ticketId };
   }
 
+  // --- LEAGUE SCHEDULING, TEAM VS TEAM BRACKETS & MULTI-MATCH POINT TABLE ---
+  function generateTournamentFixtures(adminUser, tournamentId, payload = {}) {
+    const db = store.getState();
+    const trn = db.arenaTournaments.find((t) => t.id === tournamentId);
+    if (!trn) throw new Error('Tournament not found');
+    if (!Array.isArray(trn.fixtures)) trn.fixtures = [];
+
+    const {
+      mode = 'league_full_map',
+      roundLabel,
+      mapNames = ['Bermuda', 'Purgatory', 'Kalahari'],
+      topCount = 6,
+      knockoutStyle = 'full_map',
+    } = payload;
+
+    const competitors = getCompetitorsList(trn, db);
+    if (competitors.length === 0) {
+      throw new Error('At least 1 registered team or player is required before generating fixtures');
+    }
+
+    if (mode === 'league_full_map') {
+      const maps = Array.isArray(mapNames) && mapNames.length > 0 ? mapNames : ['Bermuda', 'Purgatory', 'Kalahari'];
+      const startNum = trn.fixtures.length + 1;
+      maps.forEach((m, idx) => {
+        trn.fixtures.push({
+          id: id('fix'),
+          mode: 'league_full_map',
+          matchNumber: startNum + idx,
+          roundLabel: `League Match ${idx + 1} (${String(m).trim()})`,
+          mapName: String(m).trim(),
+          participants: competitors.map((c, sIdx) => ({
+            competitorKey: c.competitorKey,
+            slotNumber: c.slotNumber || sIdx + 1,
+            name: c.name,
+            captainName: c.captainName,
+            status: c.status,
+          })),
+          status: 'scheduled',
+          createdAt: new Date().toISOString(),
+        });
+      });
+    } else if (mode === 'team_vs_team') {
+      if (competitors.length < 2) {
+        throw new Error('At least 2 teams or players are needed for Team vs Team matchups');
+      }
+      const label = String(roundLabel || 'Team vs Team Knockout').trim().slice(0, 60);
+      const baseNum = trn.fixtures.length + 1;
+      for (let i = 0; i < competitors.length; i += 2) {
+        const teamA = competitors[i];
+        const teamB = competitors[i + 1] || null;
+        trn.fixtures.push({
+          id: id('fix'),
+          mode: 'team_vs_team',
+          matchNumber: baseNum + Math.floor(i / 2),
+          roundLabel: label,
+          mapName: 'Clash Squad / Custom',
+          teamA: {
+            id: teamA.competitorKey,
+            slotNumber: teamA.slotNumber,
+            name: teamA.name,
+            captainName: teamA.captainName,
+          },
+          teamB: teamB
+            ? {
+                id: teamB.competitorKey,
+                slotNumber: teamB.slotNumber,
+                name: teamB.name,
+                captainName: teamB.captainName,
+              }
+            : null,
+          winnerId: teamB ? null : teamA.competitorKey,
+          winnerName: teamB ? null : teamA.name,
+          status: teamB ? 'scheduled' : 'completed',
+          createdAt: new Date().toISOString(),
+        });
+      }
+    } else if (mode === 'knockout_top') {
+      const standings = computeTournamentStandings(trn, db);
+      const count = Math.max(2, Math.min(standings.length, Number(topCount || trn.knockoutTopCount || 6)));
+      trn.knockoutTopCount = count;
+      const finalists = standings.slice(0, count);
+      if (knockoutStyle === 'vs' && finalists.length >= 2) {
+        const baseNum = trn.fixtures.length + 1;
+        for (let i = 0; i < Math.floor(finalists.length / 2); i += 1) {
+          const a = finalists[i];
+          const b = finalists[finalists.length - 1 - i];
+          trn.fixtures.push({
+            id: id('fix'),
+            mode: 'team_vs_team',
+            matchNumber: baseNum + i,
+            roundLabel: String(roundLabel || `Knockout Final (Top ${count})`).trim(),
+            mapName: 'Knockout Clash',
+            teamA: {
+              id: a.competitorKey,
+              slotNumber: a.rank,
+              name: `${a.name} (#${a.rank})`,
+              captainName: a.captainName,
+            },
+            teamB: {
+              id: b.competitorKey,
+              slotNumber: b.rank,
+              name: `${b.name} (#${b.rank})`,
+              captainName: b.captainName,
+            },
+            winnerId: null,
+            winnerName: null,
+            status: 'scheduled',
+            createdAt: new Date().toISOString(),
+          });
+        }
+      } else {
+        trn.fixtures.push({
+          id: id('fix'),
+          mode: 'knockout_top',
+          matchNumber: trn.fixtures.length + 1,
+          roundLabel: String(roundLabel || `Grand Final Knockout (Top ${count} Teams)`).trim(),
+          mapName: 'Bermuda / Kalahari Final',
+          participants: finalists.map((f, idx) => ({
+            competitorKey: f.competitorKey,
+            slotNumber: idx + 1,
+            name: f.name,
+            captainName: f.captainName,
+            leagueRank: f.rank,
+            leaguePoints: f.totalPoints,
+          })),
+          status: 'scheduled',
+          createdAt: new Date().toISOString(),
+        });
+      }
+    } else {
+      throw new Error('Invalid fixture generation mode');
+    }
+
+    logAdmin(adminUser.id, 'GENERATE_FIXTURES', 'tournament', tournamentId, { mode });
+    store.save();
+    return enrichTournament(trn, adminUser);
+  }
+
+  function setFixtureWinner(adminUser, tournamentId, fixtureId, { winnerId } = {}) {
+    const db = store.getState();
+    const trn = db.arenaTournaments.find((t) => t.id === tournamentId);
+    if (!trn) throw new Error('Tournament not found');
+    const fixture = (trn.fixtures || []).find((f) => f.id === fixtureId);
+    if (!fixture || fixture.mode !== 'team_vs_team') {
+      throw new Error('Team vs Team fixture not found');
+    }
+    const chosen =
+      fixture.teamA?.id === winnerId
+        ? fixture.teamA
+        : fixture.teamB?.id === winnerId
+          ? fixture.teamB
+          : null;
+    if (!chosen) throw new Error('Selected winner must belong to this match');
+
+    fixture.winnerId = chosen.id;
+    fixture.winnerName = chosen.name;
+    fixture.status = 'completed';
+
+    if (!Array.isArray(trn.matchEntries)) trn.matchEntries = [];
+    const label = `${fixture.roundLabel} #${fixture.matchNumber}`;
+    const existing = trn.matchEntries.find(
+      (e) => e.matchLabel === label && e.competitorKey === chosen.id
+    );
+    const pts = computePoints(trn, 1, 0);
+    if (!existing) {
+      trn.matchEntries.push({
+        id: id('mpt'),
+        matchLabel: label,
+        competitorKey: chosen.id,
+        teamId: chosen.id.startsWith('team_') ? chosen.id : null,
+        userId: chosen.id.startsWith('team_') ? null : chosen.id,
+        competitorName: chosen.name,
+        captainName: chosen.captainName || '',
+        slotNumber: chosen.slotNumber || 1,
+        placement: 1,
+        kills: 0,
+        placementPoints: pts.placementPoints,
+        killPoints: 0,
+        totalPoints: pts.totalPoints,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+
+    logAdmin(adminUser.id, 'SET_FIXTURE_WINNER', 'fixture', fixtureId, {
+      tournamentId,
+      winnerName: chosen.name,
+    });
+    store.save();
+    return enrichTournament(trn, adminUser);
+  }
+
+  function deleteTournamentFixture(adminUser, tournamentId, fixtureId) {
+    const db = store.getState();
+    const trn = db.arenaTournaments.find((t) => t.id === tournamentId);
+    if (!trn) throw new Error('Tournament not found');
+    if (!Array.isArray(trn.fixtures) || !trn.fixtures.some((f) => f.id === fixtureId)) {
+      throw new Error('Fixture not found');
+    }
+    trn.fixtures = trn.fixtures.filter((f) => f.id !== fixtureId);
+    logAdmin(adminUser.id, 'DELETE_FIXTURE', 'fixture', fixtureId, { tournamentId });
+    store.save();
+    return enrichTournament(trn, adminUser);
+  }
+
+  function recordTournamentMatchPoint(
+    adminUser,
+    tournamentId,
+    { matchLabel = 'Match 1 - Bermuda', competitorId, placement, kills = 0 } = {}
+  ) {
+    const db = store.getState();
+    const trn = db.arenaTournaments.find((t) => t.id === tournamentId);
+    if (!trn) throw new Error('Tournament not found');
+    const cleanLabel = String(matchLabel || 'Match 1').trim().slice(0, 64);
+    const competitors = getCompetitorsList(trn, db);
+    const target = competitors.find(
+      (c) => c.competitorKey === competitorId || c.userId === competitorId || c.teamId === competitorId
+    );
+    if (!target) throw new Error('Selected team or player is not registered in this tournament');
+
+    const pNum = Number(placement);
+    const kNum = Number(kills || 0);
+    if (!Number.isInteger(pNum) || pNum < 1) throw new Error('Placement must be >= 1');
+    if (!Number.isInteger(kNum) || kNum < 0) throw new Error('Kills must be >= 0');
+
+    const pts = computePoints(trn, pNum, kNum);
+    if (!Array.isArray(trn.matchEntries)) trn.matchEntries = [];
+    const existing = trn.matchEntries.find(
+      (e) => e.matchLabel === cleanLabel && e.competitorKey === target.competitorKey
+    );
+
+    if (existing) {
+      existing.placement = pNum;
+      existing.kills = kNum;
+      existing.placementPoints = pts.placementPoints;
+      existing.killPoints = pts.killPoints;
+      existing.totalPoints = pts.totalPoints;
+      existing.updatedAt = new Date().toISOString();
+    } else {
+      trn.matchEntries.push({
+        id: id('mpt'),
+        matchLabel: cleanLabel,
+        competitorKey: target.competitorKey,
+        teamId: target.teamId,
+        userId: target.userId,
+        competitorName: target.name,
+        captainName: target.captainName,
+        slotNumber: target.slotNumber,
+        placement: pNum,
+        kills: kNum,
+        placementPoints: pts.placementPoints,
+        killPoints: pts.killPoints,
+        totalPoints: pts.totalPoints,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+
+    logAdmin(adminUser.id, 'RECORD_POINT_ENTRY', 'tournament', tournamentId, {
+      matchLabel: cleanLabel,
+      team: target.name,
+      placement: pNum,
+      kills: kNum,
+      totalPoints: pts.totalPoints,
+    });
+    store.save();
+    return enrichTournament(trn, adminUser);
+  }
+
+  function deleteTournamentPointEntry(adminUser, tournamentId, entryId) {
+    const db = store.getState();
+    const trn = db.arenaTournaments.find((t) => t.id === tournamentId);
+    if (!trn) throw new Error('Tournament not found');
+    if (!Array.isArray(trn.matchEntries) || !trn.matchEntries.some((e) => e.id === entryId)) {
+      throw new Error('Point entry not found');
+    }
+    trn.matchEntries = trn.matchEntries.filter((e) => e.id !== entryId);
+    logAdmin(adminUser.id, 'DELETE_POINT_ENTRY', 'point_entry', entryId, { tournamentId });
+    store.save();
+    return enrichTournament(trn, adminUser);
+  }
+
   return {
     getGameStatsSummary,
     listTournaments,
@@ -1428,6 +1859,11 @@ export function createTournamentService(store, ludoService, broadcaster) {
     submitSupportTicket,
     updateSupportTicketStatus,
     deleteSupportTicket,
+    generateTournamentFixtures,
+    setFixtureWinner,
+    deleteTournamentFixture,
+    recordTournamentMatchPoint,
+    deleteTournamentPointEntry,
     addTeamMember,
     removeTeamMember,
     createMatchRoom,

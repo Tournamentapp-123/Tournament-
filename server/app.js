@@ -691,6 +691,87 @@ export function createArenaServer({ dataFilePath, enableTimer = true } = {}) {
     }
   });
 
+  app.post('/api/admin/tournaments/:id/fixtures/generate', requireAuth, requireAdmin, (req, res) => {
+    try {
+      const tournament = tournamentService.generateTournamentFixtures(
+        req.user,
+        req.params.id,
+        req.body || {}
+      );
+      res.json({ tournament });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.post(
+    '/api/admin/tournaments/:id/fixtures/:fixtureId/winner',
+    requireAuth,
+    requireAdmin,
+    (req, res) => {
+      try {
+        const tournament = tournamentService.setFixtureWinner(
+          req.user,
+          req.params.id,
+          req.params.fixtureId,
+          req.body || {}
+        );
+        res.json({ tournament });
+      } catch (err) {
+        res.status(400).json({ error: err.message });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/admin/tournaments/:id/fixtures/:fixtureId',
+    requireAuth,
+    requireAdmin,
+    (req, res) => {
+      try {
+        const tournament = tournamentService.deleteTournamentFixture(
+          req.user,
+          req.params.id,
+          req.params.fixtureId
+        );
+        res.json({ tournament });
+      } catch (err) {
+        res.status(400).json({ error: err.message });
+      }
+    }
+  );
+
+  app.post('/api/admin/tournaments/:id/point-entry', requireAuth, requireAdmin, (req, res) => {
+    try {
+      const tournament = tournamentService.recordTournamentMatchPoint(
+        req.user,
+        req.params.id,
+        req.body || {}
+      );
+      res.json({ tournament });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.delete(
+    '/api/admin/tournaments/:id/point-entry/:entryId',
+    requireAuth,
+    requireAdmin,
+    (req, res) => {
+      try {
+        const tournament = tournamentService.deleteTournamentPointEntry(
+          req.user,
+          req.params.id,
+          req.params.entryId
+        );
+        res.json({ tournament });
+      } catch (err) {
+        res.status(400).json({ error: err.message });
+      }
+    }
+  );
+
   app.delete('/api/admin/tournaments/:id', requireAuth, requireAdmin, (req, res) => {
     try {
       res.json(tournamentService.deleteTournament(req.user, req.params.id));

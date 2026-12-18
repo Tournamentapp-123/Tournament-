@@ -215,6 +215,18 @@ export default function ContactSupportPage() {
             Read Privacy Policy
           </Link>
         </div>
+
+        {site.defaultWhatsappGroupUrl && (
+          <a
+            href={site.defaultWhatsappGroupUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 px-4 py-3 text-xs font-black text-white shadow-sm transition hover:opacity-95"
+          >
+            <MessageCircle className="h-4 w-4" />
+            Join Official ESPORTS ARENA Players WhatsApp Group
+          </a>
+        )}
       </div>
 
       {/* Live Support Ticket Form */}
