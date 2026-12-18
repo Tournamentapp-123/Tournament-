@@ -625,6 +625,28 @@ export function createArenaServer({ dataFilePath, enableTimer = true } = {}) {
     }
   });
 
+  app.post('/api/admin/registrations/:regId/verify-payment', requireAuth, requireAdmin, (req, res) => {
+    try {
+      const registration = tournamentService.verifyRegistrationPayment(
+        req.user,
+        req.params.regId,
+        req.body || {}
+      );
+      res.json({ registration });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.patch('/api/admin/payment-settings', requireAuth, requireAdmin, (req, res) => {
+    try {
+      const paymentSettings = tournamentService.updatePaymentSettings(req.user, req.body || {});
+      res.json({ paymentSettings });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
   app.post('/api/admin/results/:resultId/verify', requireAuth, requireAdmin, (req, res) => {
     try {
       const result = tournamentService.verifyMatchResult(

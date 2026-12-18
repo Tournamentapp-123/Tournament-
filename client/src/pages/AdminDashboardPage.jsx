@@ -62,10 +62,20 @@ export default function AdminDashboardPage() {
   // Create Tournament form
   const [trnGame, setTrnGame] = useState('free-fire');
   const [trnName, setTrnName] = useState('');
-  const [trnFormat, setTrnFormat] = useState('Full Map Solo');
+  const [trnFormat, setTrnFormat] = useState('Full Map Squad');
   const [trnMax, setTrnMax] = useState(48);
   const [trnReward, setTrnReward] = useState(250);
+  const [trnEntryFee, setTrnEntryFee] = useState(0);
+  const [trnFirstPrize, setTrnFirstPrize] = useState(0);
+  const [trnSecondPrize, setTrnSecondPrize] = useState(0);
+  const [trnTeamLimit, setTrnTeamLimit] = useState(0);
+  const [trnUpiId, setTrnUpiId] = useState('');
   const [trnDesc, setTrnDesc] = useState('');
+
+  // UPI Payment Settings
+  const [cfgUpiId, setCfgUpiId] = useState('');
+  const [cfgMerchant, setCfgMerchant] = useState('ESPORTS ARENA');
+  const [cfgQrUrl, setCfgQrUrl] = useState('');
 
   // Create Ludo Bracket Tournament
   const [ludoTitle, setLudoTitle] = useState('');
@@ -106,6 +116,11 @@ export default function AdminDashboardPage() {
       setLeaderboard(lb.leaderboard || []);
       if (!roomTrnId && adm.tournaments?.[0]) setRoomTrnId(adm.tournaments[0].id);
       if (!ptsUserId && adm.players?.[0]) setPtsUserId(adm.players[0].id);
+      if (adm.paymentSettings) {
+        setCfgUpiId((prev) => prev || adm.paymentSettings.upiId || '');
+        setCfgMerchant((prev) => adm.paymentSettings.merchantName || prev || 'ESPORTS ARENA');
+        setCfgQrUrl((prev) => prev || adm.paymentSettings.customQrUrl || '');
+      }
     } catch (err) {
       setError(err.message);
     } finally {
@@ -135,6 +150,12 @@ export default function AdminDashboardPage() {
           matchFormat: trnFormat,
           maxParticipants: Number(trnMax),
           rewardPoints: Number(trnReward),
+          entryFeeInr: Number(trnEntryFee || 0),
+          firstPrizeInr: Number(trnFirstPrize || 0),
+          secondPrizeInr: Number(trnSecondPrize || 0),
+          teamLimit: Number(trnTeamLimit || 0),
+          playersPerTeam: Number(trnTeamLimit || 0) > 0 ? 4 : 0,
+          paymentUpiId: trnUpiId.trim() || cfgUpiId.trim(),
           description: trnDesc,
           status: 'registration_open',
         },
@@ -142,6 +163,54 @@ export default function AdminDashboardPage() {
       setTrnName('');
       setTrnDesc('');
       setNotice('Tournament created and published!');
+      await loadAdmin();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  function applySquadCupPreset() {
+    setTrnGame('free-fire');
+    setTrnFormat('Full Map Squad');
+    setTrnName('Free Fire 12-Team Full Map Squad Cup');
+    setTrnMax(48);
+    setTrnTeamLimit(12);
+    setTrnEntryFee(400);
+    setTrnFirstPrize(2500);
+    setTrnSecondPrize(1500);
+    setTrnReward(250);
+    setTrnDesc(
+      '12 Teams Only (4 Players/Team = 48 Players). Stage 1: 3 Full-Map League Matches (Bermuda, Purgatory, Kalahari) -> Point Table Top 6 advance to Knockout Grand Finals! Entry ₹400/Team • 1st ₹2,500 • 2nd ₹1,500.'
+    );
+  }
+
+  async function handleVerifyPayment(regId, approve) {
+    setError('');
+    try {
+      await apiRequest(`/api/admin/registrations/${regId}/verify-payment`, {
+        method: 'POST',
+        body: { approve },
+      });
+      setNotice(
+        approve
+          ? 'Payment approved! Player now sees Registration Successfully.'
+          : 'Registration payment rejected.'
+      );
+      await loadAdmin();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleSavePaymentSettings(e) {
+    e.preventDefault();
+    setError('');
+    try {
+      await apiRequest('/api/admin/payment-settings', {
+        method: 'PATCH',
+        body: { upiId: cfgUpiId, merchantName: cfgMerchant, customQrUrl: cfgQrUrl },
+      });
+      setNotice('UPI QR Payment settings saved!');
       await loadAdmin();
     } catch (err) {
       setError(err.message);
@@ -345,18 +414,29 @@ export default function AdminDashboardPage() {
           }}
           className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
         >
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-base font-black text-slate-900">
               <Plus className="h-5 w-5 text-blue-600" />
               Create {gameFilter.toUpperCase()} Tournament
             </h2>
-            <button
-              type="button"
-              onClick={() => syncGameSelection(gameFilter)}
-              className="text-xs font-bold text-blue-600"
-            >
-              Load {gameFilter.toUpperCase()} Formats
-            </button>
+            <div className="flex flex-wrap gap-2">
+              {gameFilter === 'free-fire' && (
+                <button
+                  type="button"
+                  onClick={applySquadCupPreset}
+                  className="rounded-lg bg-amber-100 px-3 py-1 text-[11px] font-black text-amber-800 hover:bg-amber-200"
+                >
+                  Load 12-Team ₹400 Preset (₹2500 / ₹1500)
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => syncGameSelection(gameFilter)}
+                className="text-xs font-bold text-blue-600"
+              >
+                Load {gameFilter.toUpperCase()} Formats
+              </button>
+            </div>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div>
@@ -371,7 +451,7 @@ export default function AdminDashboardPage() {
                   if (trnGame !== gameFilter) syncGameSelection(gameFilter);
                   setTrnName(e.target.value);
                 }}
-                placeholder="e.g. Bermuda Solo Cup"
+                placeholder="e.g. Bermuda Squad Cup"
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
               />
             </div>
@@ -396,7 +476,7 @@ export default function AdminDashboardPage() {
             </div>
             <div>
               <label className="mb-1 block text-[11px] font-bold text-slate-600">
-                Max Players
+                Max Players (12×4=48)
               </label>
               <input
                 type="number"
@@ -409,14 +489,65 @@ export default function AdminDashboardPage() {
             </div>
             <div>
               <label className="mb-1 block text-[11px] font-bold text-slate-600">
-                Winner Reward Coins
+                Team Limit (0 = Unlimited)
               </label>
               <input
                 type="number"
                 min={0}
-                value={trnReward}
-                onChange={(e) => setTrnReward(e.target.value)}
-                placeholder="e.g. 250"
+                value={trnTeamLimit}
+                onChange={(e) => setTrnTeamLimit(e.target.value)}
+                placeholder="e.g. 12"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                Entry Fee / Team (₹)
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={trnEntryFee}
+                onChange={(e) => setTrnEntryFee(e.target.value)}
+                placeholder="e.g. 400"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                1st Winner Prize (₹)
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={trnFirstPrize}
+                onChange={(e) => setTrnFirstPrize(e.target.value)}
+                placeholder="e.g. 2500"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                2nd Winner Prize (₹)
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={trnSecondPrize}
+                onChange={(e) => setTrnSecondPrize(e.target.value)}
+                placeholder="e.g. 1500"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                Payment UPI ID (for QR)
+              </label>
+              <input
+                type="text"
+                value={trnUpiId}
+                onChange={(e) => setTrnUpiId(e.target.value)}
+                placeholder={cfgUpiId || 'yourname@upi'}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
               />
             </div>
@@ -689,24 +820,84 @@ export default function AdminDashboardPage() {
 
         {section === 'registrations' && (
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h2 className="text-base font-black text-slate-900">All Tournament Registrations</h2>
-            <div className="mt-3 space-y-2">
-              {data.registrations.map((r) => (
-                <div
-                  key={r.id}
-                  className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-4 py-2.5 text-xs"
-                >
-                  <div>
-                    <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[9px] font-black uppercase text-blue-700">
-                      {r.gameSlug}
-                    </span>{' '}
-                    <strong>{r.player?.displayName || r.userId}</strong> &bull; {r.tournamentName}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-black text-slate-900">
+                Registrations &amp; Payment Verification
+              </h2>
+              <span className="rounded-full bg-amber-100 px-3 py-1 text-[11px] font-black text-amber-800">
+                Pending Approvals:{' '}
+                {data.registrations.filter((r) => r.status === 'pending_payment').length}
+              </span>
+            </div>
+            <div className="mt-3 space-y-2.5">
+              {data.registrations.length === 0 ? (
+                <p className="text-xs text-slate-500">No tournament registrations yet.</p>
+              ) : (
+                data.registrations.map((r) => (
+                  <div
+                    key={r.id}
+                    className={`flex flex-col justify-between gap-3 rounded-xl border px-4 py-3 text-xs sm:flex-row sm:items-center ${
+                      r.status === 'pending_payment'
+                        ? 'border-amber-300 bg-amber-50/70'
+                        : r.status === 'cancelled'
+                          ? 'border-rose-200 bg-rose-50/50'
+                          : 'border-slate-200 bg-slate-50'
+                    }`}
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[9px] font-black uppercase text-blue-700">
+                          {r.gameSlug}
+                        </span>
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[9px] font-black uppercase ${
+                            r.status === 'pending_payment'
+                              ? 'bg-amber-200 text-amber-900'
+                              : r.status === 'cancelled'
+                                ? 'bg-rose-200 text-rose-800'
+                                : 'bg-emerald-100 text-emerald-700'
+                          }`}
+                        >
+                          {r.status === 'pending_payment'
+                            ? 'PENDING PAYMENT'
+                            : r.status === 'cancelled'
+                              ? 'REJECTED'
+                              : 'APPROVED'}
+                        </span>
+                        <strong>{r.player?.displayName || r.userId}</strong> &bull; {r.tournamentName}
+                      </div>
+                      <div className="font-mono text-[11px] text-slate-600">
+                        IGN: {r.inGameName} ({r.inGameId})
+                        {r.team ? ` • Squad: ${r.team.teamName} (${r.team.members?.length || 1} players)` : ''}
+                      </div>
+                      {Number(r.paymentAmountInr || 0) > 0 && (
+                        <div className="font-mono text-[11px] font-bold text-slate-800">
+                          Entry Fee: ₹{r.paymentAmountInr} &bull; UTR / Ref: {r.paymentRef || '—'}
+                        </div>
+                      )}
+                    </div>
+
+                    {r.status === 'pending_payment' && (
+                      <div className="flex shrink-0 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleVerifyPayment(r.id, true)}
+                          className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-black text-white hover:bg-emerald-700"
+                        >
+                          Approve Payment
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleVerifyPayment(r.id, false)}
+                          className="rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    )}
                   </div>
-                  <span className="font-mono text-slate-600">
-                    IGN: {r.inGameName} ({r.inGameId})
-                  </span>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </div>
         )}
@@ -1346,16 +1537,73 @@ export default function AdminDashboardPage() {
         )}
 
         {section === 'settings' && (
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm text-xs space-y-2">
-            <h2 className="text-base font-black text-slate-900">Platform Settings &amp; Policy</h2>
-            <p className="text-slate-600">
-              &bull; <strong>Fair Play Policy:</strong> Server-authoritative Ludo dice rolls (CSPRNG)
-              &amp; protected Battle Royale room release timers.
-            </p>
-            <p className="text-slate-600">
-              &bull; <strong>Virtual Points Policy:</strong> Strictly non-redeemable skill points
-              only. Real-money deposits, betting, and cash withdrawals are disabled platform-wide.
-            </p>
+          <div className="space-y-4">
+            <form
+              onSubmit={handleSavePaymentSettings}
+              className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm text-xs"
+            >
+              <h2 className="text-base font-black text-slate-900">
+                UPI QR Code Payment Settings
+              </h2>
+              <p className="text-slate-500">
+                Set your UPI ID (e.g. <code>yourname@okicici</code> or <code>9876543210@ybl</code>) or custom QR image URL. Whenever you open a paid tournament (like ₹400 Free Fire Squad Cup), players automatically see this QR code and submit UTR proof for your approval.
+              </p>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                    Admin UPI ID
+                  </label>
+                  <input
+                    type="text"
+                    value={cfgUpiId}
+                    onChange={(e) => setCfgUpiId(e.target.value)}
+                    placeholder="yourname@upi"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                    Receiver / Display Name
+                  </label>
+                  <input
+                    type="text"
+                    value={cfgMerchant}
+                    onChange={(e) => setCfgMerchant(e.target.value)}
+                    placeholder="ESPORTS ARENA"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                    Optional Custom QR Image URL
+                  </label>
+                  <input
+                    type="text"
+                    value={cfgQrUrl}
+                    onChange={(e) => setCfgQrUrl(e.target.value)}
+                    placeholder="Leave empty for auto-generated UPI QR"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                className="rounded-xl bg-blue-600 px-5 py-2 text-xs font-black text-white"
+              >
+                Save UPI Settings
+              </button>
+            </form>
+
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm text-xs space-y-2">
+              <h2 className="text-base font-black text-slate-900">Platform Settings &amp; Policy</h2>
+              <p className="text-slate-600">
+                &bull; <strong>Fair Play Policy:</strong> Server-authoritative Ludo dice rolls (CSPRNG)
+                &amp; strict Admin-selected room credentials.
+              </p>
+              <p className="text-slate-600">
+                &bull; <strong>Tournament Payment Verification:</strong> Team entry fees submitted via UPI UTR require explicit Admin approval before confirmation.
+              </p>
+            </div>
           </div>
         )}
 

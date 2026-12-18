@@ -14,10 +14,15 @@ import {
   AlertCircle,
   KeyRound,
   Award,
+  Copy,
+  Map as MapIcon,
+  QrCode,
+  Check,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { GAME_HERO_IMAGES, getTournamentImage } from '../lib/gameImages.js';
+import QrCodeBox from './QrCodeBox.jsx';
 
 export default function TournamentHub({
   gameSlug,
@@ -42,6 +47,14 @@ export default function TournamentHub({
   const [teamMode, setTeamMode] = useState('create');
   const [teamName, setTeamName] = useState('');
   const [joinInviteCode, setJoinInviteCode] = useState('');
+  const [squadMembers, setSquadMembers] = useState([
+    { inGameName: '', inGameId: '' },
+    { inGameName: '', inGameId: '' },
+    { inGameName: '', inGameId: '' },
+  ]);
+  const [paymentRef, setPaymentRef] = useState('');
+  const [copiedUpi, setCopiedUpi] = useState(false);
+  const [showFfRoadmap, setShowFfRoadmap] = useState(false);
 
   // Team member management state
   const [memberIgn, setMemberIgn] = useState('');
@@ -100,18 +113,36 @@ export default function TournamentHub({
       };
       if (isTeamFormat) {
         if (teamMode === 'join') body.joinInviteCode = joinInviteCode;
-        else body.teamName = teamName || `${inGameName}'s Squad`;
+        else {
+          body.teamName = teamName || `${inGameName}'s Squad`;
+          body.members = squadMembers.filter(
+            (m) => m.inGameName.trim() && m.inGameId.trim()
+          );
+        }
+      }
+      if (Number(selectedTournament.entryFeeInr || 0) > 0) {
+        body.paymentRef = paymentRef;
       }
       const res = await apiRequest(`/api/tournaments/${selectedTournament.id}/register`, {
         method: 'POST',
         body,
       });
       setSelectedTournament(res.tournament);
-      setNotice('Registration confirmed!');
+      setNotice(
+        Number(selectedTournament.entryFeeInr || 0) > 0
+          ? 'Payment proof submitted! Waiting for Admin approval.'
+          : 'Registration Successfully Confirmed!'
+      );
       setInGameName('');
       setInGameId('');
       setTeamName('');
       setJoinInviteCode('');
+      setPaymentRef('');
+      setSquadMembers([
+        { inGameName: '', inGameId: '' },
+        { inGameName: '', inGameId: '' },
+        { inGameName: '', inGameId: '' },
+      ]);
       await loadAll();
     } catch (err) {
       setError(err.message);
@@ -204,6 +235,68 @@ export default function TournamentHub({
           )}
         </div>
       </div>
+
+      {/* Free Fire 12-Team Full Map League + Knockout Roadmap & Official Poster Showcase */}
+      {gameSlug === 'free-fire' && (
+        <div className="liquid-glass rounded-2xl p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-[11px] font-black uppercase tracking-wider text-orange-600">
+                OFFICIAL SQUAD CHAMPIONSHIP FORMAT
+              </div>
+              <h2 className="text-base font-black text-slate-900 sm:text-lg">
+                12 Teams (48 Players) &bull; Entry ₹400 &bull; 1st ₹2,500 &bull; 2nd ₹1,500
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowFfRoadmap((s) => !s)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-black text-white shadow hover:bg-blue-700"
+            >
+              <MapIcon className="h-4 w-4" />
+              {showFfRoadmap ? 'Hide Poster & Map' : 'View Poster & Full-Map Roadmap'}
+            </button>
+          </div>
+
+          {showFfRoadmap && (
+            <div className="mt-4 grid gap-4 md:grid-cols-12">
+              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-950 md:col-span-5">
+                <img
+                  src="/images/ff-squad-poster.jpg"
+                  alt="Free Fire Full Map Squad Cup Poster"
+                  className="h-full w-full object-cover"
+                />
+              </div>
+              <div className="flex flex-col justify-between gap-3 md:col-span-7">
+                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-950">
+                  <img
+                    src="/images/ff-fullmap-roadmap.jpg"
+                    alt="Free Fire Full Map League & Knockout Roadmap"
+                    className="w-full object-cover"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
+                  <div className="rounded-xl bg-white p-3 shadow-sm">
+                    <div className="text-[10px] font-bold text-slate-500">STAGE 1 (LEAGUE)</div>
+                    <div className="font-black text-slate-900">12 Teams • 3 Maps</div>
+                    <div className="text-[10px] text-slate-600">Bermuda, Purgatory, Kalahari</div>
+                  </div>
+                  <div className="rounded-xl bg-white p-3 shadow-sm">
+                    <div className="text-[10px] font-bold text-slate-500">POINT TABLE</div>
+                    <div className="font-black text-slate-900">#1 +100 • 10/Kill</div>
+                    <div className="text-[10px] text-slate-600">Top 6 Teams Advance</div>
+                  </div>
+                  <div className="col-span-2 rounded-xl bg-white p-3 shadow-sm sm:col-span-1">
+                    <div className="text-[10px] font-bold text-slate-500">KNOCKOUT FINAL</div>
+                    <div className="font-black text-emerald-700">1st ₹2,500 • 2nd ₹1,500</div>
+                    <div className="text-[10px] text-slate-600">2 Final Deciders</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Mode Filter Chips */}
       <div className="flex flex-wrap gap-2">
@@ -419,7 +512,38 @@ export default function TournamentHub({
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
                 <div className="font-black text-slate-800">Tournament Rules &amp; Scoring</div>
                 <p className="mt-1 text-slate-600">{selectedTournament.rules}</p>
+                {(selectedTournament.entryFeeInr > 0 || selectedTournament.firstPrizeInr > 0) && (
+                  <div className="mt-2.5 grid grid-cols-3 gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-center">
+                    <div>
+                      <div className="text-[9px] font-bold uppercase text-slate-500">Entry / Team</div>
+                      <div className="text-xs font-black text-slate-900">
+                        ₹{selectedTournament.entryFeeInr}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[9px] font-bold uppercase text-amber-700">1st Winner</div>
+                      <div className="text-xs font-black text-emerald-700">
+                        ₹{selectedTournament.firstPrizeInr}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[9px] font-bold uppercase text-slate-500">2nd Winner</div>
+                      <div className="text-xs font-black text-blue-700">
+                        ₹{selectedTournament.secondPrizeInr}
+                      </div>
+                    </div>
+                  </div>
+                )}
                 <div className="mt-2 flex flex-wrap gap-2 text-[11px] font-bold text-blue-700">
+                  {selectedTournament.teamLimit > 0 && (
+                    <>
+                      <span>
+                        Teams: {selectedTournament.registeredTeamsCount || 0}/
+                        {selectedTournament.teamLimit} (4 Players/Team)
+                      </span>
+                      <span>&bull;</span>
+                    </>
+                  )}
                   <span>
                     +{selectedTournament.scoringRules?.pointsPerKill ?? 10} pts / Kill
                   </span>
@@ -503,12 +627,43 @@ export default function TournamentHub({
                   Sign In to Register
                 </Link>
               ) : selectedTournament.isRegistered ? (
-                <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
-                  <div className="flex items-center gap-2 text-xs font-black text-emerald-800">
-                    <ShieldCheck className="h-4 w-4" />
-                    Registered as {selectedTournament.myRegistration?.inGameName} (ID:{' '}
-                    {selectedTournament.myRegistration?.inGameId})
-                  </div>
+                <div
+                  className={`space-y-3 rounded-xl border p-4 ${
+                    selectedTournament.myRegistration?.status === 'pending_payment'
+                      ? 'border-amber-300 bg-amber-50/90'
+                      : 'border-emerald-300 bg-emerald-50/80'
+                  }`}
+                >
+                  {selectedTournament.myRegistration?.status === 'pending_payment' ? (
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 text-xs font-black text-amber-800">
+                        <Clock className="h-4 w-4" />
+                        Payment Submitted — Waiting for Admin Approval
+                      </div>
+                      <p className="text-[11px] text-amber-700">
+                        Entry ₹{selectedTournament.myRegistration?.paymentAmountInr} &bull; Ref/UTR:{' '}
+                        <span className="font-mono font-black">
+                          {selectedTournament.myRegistration?.paymentRef}
+                        </span>
+                        . Once Admin approves from Admin Panel, you will see &quot;Registration Successfully&quot;.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 text-sm font-black text-emerald-800">
+                        <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                        Registration Successfully!
+                      </div>
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-700">
+                        <ShieldCheck className="h-4 w-4" />
+                        Approved Spot: {selectedTournament.myRegistration?.inGameName} (ID:{' '}
+                        {selectedTournament.myRegistration?.inGameId})
+                        {selectedTournament.myRegistration?.paymentRef
+                          ? ` • Paid UTR: ${selectedTournament.myRegistration.paymentRef}`
+                          : ''}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Team Roster Management if Duo/Squad/TDM */}
                   {selectedTournament.myRegistration?.teamId &&
@@ -670,13 +825,52 @@ export default function TournamentHub({
                         </button>
                       </div>
                       {teamMode === 'create' ? (
-                        <input
-                          type="text"
-                          value={teamName}
-                          onChange={(e) => setTeamName(e.target.value)}
-                          placeholder="Team / Squad Name"
-                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
-                        />
+                        <div className="space-y-2">
+                          <input
+                            type="text"
+                            value={teamName}
+                            onChange={(e) => setTeamName(e.target.value)}
+                            placeholder="Team / Squad Name"
+                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                          />
+                          {Number(selectedTournament.entryFeeInr || 0) > 0 && (
+                            <div className="space-y-1.5 rounded-xl border border-slate-200 bg-white p-2.5">
+                              <div className="text-[10px] font-black uppercase text-slate-600">
+                                Add Teammates (Max 4 Players Total in Squad)
+                              </div>
+                              {squadMembers.map((mem, idx) => (
+                                <div key={idx} className="grid grid-cols-2 gap-1.5">
+                                  <input
+                                    type="text"
+                                    value={mem.inGameName}
+                                    onChange={(e) =>
+                                      setSquadMembers((prev) =>
+                                        prev.map((m, i) =>
+                                          i === idx ? { ...m, inGameName: e.target.value } : m
+                                        )
+                                      )
+                                    }
+                                    placeholder={`Player ${idx + 2} IGN`}
+                                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px]"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={mem.inGameId}
+                                    onChange={(e) =>
+                                      setSquadMembers((prev) =>
+                                        prev.map((m, i) =>
+                                          i === idx ? { ...m, inGameId: e.target.value } : m
+                                        )
+                                      )
+                                    }
+                                    placeholder={`Player ${idx + 2} UID`}
+                                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px]"
+                                  />
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
                       ) : (
                         <input
                           type="text"
@@ -689,11 +883,75 @@ export default function TournamentHub({
                     </div>
                   )}
 
+                  {/* UPI QR Payment Section (only when tournament has Entry Fee ₹) */}
+                  {Number(selectedTournament.entryFeeInr || 0) > 0 && (() => {
+                    const upiId = selectedTournament.paymentUpiId || 'esportsarena@upi';
+                    const amount = Number(selectedTournament.entryFeeInr);
+                    const upiUri = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(
+                      selectedTournament.paymentMerchantName || 'ESPORTS ARENA'
+                    )}&am=${amount}&cu=INR&tn=${encodeURIComponent(selectedTournament.name)}`;
+
+                    return (
+                      <div className="space-y-3 rounded-xl border-2 border-blue-300 bg-white p-3.5 text-center">
+                        <div className="flex items-center justify-center gap-1.5 text-xs font-black text-slate-900">
+                          <QrCode className="h-4 w-4 text-blue-600" />
+                          Scan QR Code &amp; Pay Entry Fee: ₹{amount}
+                        </div>
+
+                        <QrCodeBox
+                          value={upiUri}
+                          imageUrl={selectedTournament.paymentQrUrl || ''}
+                          size={184}
+                        />
+
+                        <div className="flex flex-wrap items-center justify-center gap-2 text-[11px]">
+                          <span className="rounded-lg bg-slate-100 px-2.5 py-1 font-mono font-bold text-slate-800">
+                            UPI: {upiId}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(upiId);
+                              setCopiedUpi(true);
+                              setTimeout(() => setCopiedUpi(false), 1500);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-bold text-slate-700"
+                          >
+                            {copiedUpi ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                            {copiedUpi ? 'Copied' : 'Copy UPI'}
+                          </button>
+                          <a
+                            href={upiUri}
+                            className="rounded-lg bg-emerald-600 px-3 py-1 font-black text-white"
+                          >
+                            Pay via UPI App
+                          </a>
+                        </div>
+
+                        <div className="text-left">
+                          <label className="mb-1 block text-[11px] font-bold text-slate-700">
+                            Enter UPI Transaction ID / UTR Number (After Paying ₹{amount})
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={paymentRef}
+                            onChange={(e) => setPaymentRef(e.target.value)}
+                            placeholder="e.g. 435219084712 (12-digit UTR)"
+                            className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                   <button
                     type="submit"
                     className="w-full rounded-xl bg-blue-600 py-2.5 text-xs font-black text-white shadow hover:bg-blue-700"
                   >
-                    Confirm Registration
+                    {Number(selectedTournament.entryFeeInr || 0) > 0
+                      ? `Submit ₹${selectedTournament.entryFeeInr} Payment & Register`
+                      : 'Confirm Registration'}
                   </button>
                 </form>
               ) : (

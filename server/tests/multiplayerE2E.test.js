@@ -528,6 +528,75 @@ test('Two separate player accounts: rooms, live WS gameplay, reconnection, match
     const bgmiLb = await api(baseUrl, '/api/arena/leaderboard?game=bgmi&period=all-time');
     assert.ok(bgmiLb.data.leaderboard.some((r) => r.id === u2.id && r.totalPoints >= 140));
 
+    // 10. Test Free Fire ₹400 Squad Cup UPI QR Payment + Admin Approval Workflow
+    const payCfg = await api(baseUrl, '/api/admin/payment-settings', {
+      method: 'PATCH',
+      token: adminToken,
+      body: { upiId: 'arena@upi', merchantName: 'ESPORTS ARENA' },
+    });
+    assert.equal(payCfg.status, 200);
+    assert.equal(payCfg.data.paymentSettings.upiId, 'arena@upi');
+
+    const paidCup = await api(baseUrl, '/api/admin/tournaments', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        gameSlug: 'free-fire',
+        name: '12-Team Full Map Squad Cup',
+        matchFormat: 'Full Map Squad',
+        maxParticipants: 48,
+        teamLimit: 12,
+        playersPerTeam: 4,
+        entryFeeInr: 400,
+        firstPrizeInr: 2500,
+        secondPrizeInr: 1500,
+      },
+    });
+    assert.equal(paidCup.status, 201);
+    const paidCupId = paidCup.data.tournament.id;
+    assert.equal(paidCup.data.tournament.paymentUpiId, 'arena@upi');
+
+    // Without UTR paymentRef -> blocked
+    const noUtrReg = await api(baseUrl, `/api/tournaments/${paidCupId}/register`, {
+      method: 'POST',
+      token: t1,
+      body: { inGameName: 'KingFF', inGameId: '101010', teamName: 'Alpha4' },
+    });
+    assert.equal(noUtrReg.status, 400);
+
+    // With UTR paymentRef -> pending_payment until Admin approves
+    const utrReg = await api(baseUrl, `/api/tournaments/${paidCupId}/register`, {
+      method: 'POST',
+      token: t1,
+      body: {
+        inGameName: 'KingFF',
+        inGameId: '101010',
+        teamName: 'Alpha4',
+        paymentRef: 'UTR435219084712',
+        members: [
+          { inGameName: 'P2', inGameId: '202020' },
+          { inGameName: 'P3', inGameId: '303030' },
+          { inGameName: 'P4', inGameId: '404040' },
+        ],
+      },
+    });
+    assert.equal(utrReg.status, 201);
+    assert.equal(utrReg.data.registration.status, 'pending_payment');
+    assert.equal(utrReg.data.tournament.isPaymentApproved, false);
+
+    // Admin approves payment -> player sees Registration Successfully Confirmed!
+    const approvePay = await api(
+      baseUrl,
+      `/api/admin/registrations/${utrReg.data.registration.id}/verify-payment`,
+      { method: 'POST', token: adminToken, body: { approve: true } }
+    );
+    assert.equal(approvePay.status, 200);
+    assert.equal(approvePay.data.registration.status, 'registered');
+    assert.equal(approvePay.data.registration.paymentStatus, 'approved');
+
+    const afterApproveView = await api(baseUrl, `/api/tournaments/${paidCupId}`, { token: t1 });
+    assert.equal(afterApproveView.data.tournament.isPaymentApproved, true);
+
     // Verify all dedicated SPA routes return HTTP 200 HTML from production build
     for (const route of [
       '/',

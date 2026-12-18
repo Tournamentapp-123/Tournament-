@@ -107,9 +107,11 @@ export function createTournamentService(store, ludoService, broadcaster) {
     );
     const teams = db.teams.filter((tm) => tm.tournamentId === trn.id);
     const isAdmin = viewerUser?.role === 'admin';
-    const isRegistered = Boolean(
-      viewerUser && regs.some((r) => r.userId === viewerUser.id)
-    );
+    const activeRegs = regs.filter((r) => r.status !== 'pending_payment');
+    const pendingRegs = regs.filter((r) => r.status === 'pending_payment');
+    const viewerReg = viewerUser
+      ? regs.find((r) => r.userId === viewerUser.id) || null
+      : null;
 
     const rooms = db.matchRooms
       .filter((rm) => rm.tournamentId === trn.id)
@@ -118,7 +120,8 @@ export function createTournamentService(store, ludoService, broadcaster) {
           rm.isReleased || new Date(rm.releaseAt).getTime() <= Date.now();
         // Strictly allow ONLY Admin-chosen users (hidden from all others, registered or not)
         const assigned = Boolean(viewerUser && (rm.assignedUserIds || []).includes(viewerUser.id));
-        const canSeeCredentials = isAdmin || (released && assigned);
+        const paymentCleared = !viewerReg || viewerReg.status === 'registered';
+        const canSeeCredentials = isAdmin || (released && assigned && paymentCleared);
 
         return {
           id: rm.id,
@@ -149,11 +152,23 @@ export function createTournamentService(store, ludoService, broadcaster) {
 
     return {
       ...trn,
-      currentParticipants: regs.length,
-      isRegistered,
-      myRegistration: viewerUser
-        ? regs.find((r) => r.userId === viewerUser.id) || null
-        : null,
+      entryFeeInr: Number(trn.entryFeeInr || 0),
+      firstPrizeInr: Number(trn.firstPrizeInr || 0),
+      secondPrizeInr: Number(trn.secondPrizeInr || 0),
+      teamLimit: Number(trn.teamLimit || 0),
+      playersPerTeam: Number(trn.playersPerTeam || 0),
+      stageFormat: trn.stageFormat || '',
+      posterUrl: trn.posterUrl || '',
+      roadmapUrl: trn.roadmapUrl || '',
+      paymentUpiId: trn.paymentUpiId || db.paymentSettings?.upiId || '',
+      paymentQrUrl: trn.paymentQrUrl || db.paymentSettings?.customQrUrl || '',
+      paymentMerchantName: db.paymentSettings?.merchantName || 'ESPORTS ARENA',
+      currentParticipants: activeRegs.length,
+      pendingParticipants: pendingRegs.length,
+      registeredTeamsCount: teams.length,
+      isRegistered: Boolean(viewerReg),
+      isPaymentApproved: Boolean(viewerReg && viewerReg.status === 'registered'),
+      myRegistration: viewerReg,
       registrations: isAdmin
         ? regs.map((r) => ({ ...r, player: getUserPublic(r.userId) }))
         : regs.map((r) => ({
@@ -162,6 +177,7 @@ export function createTournamentService(store, ludoService, broadcaster) {
             inGameName: r.inGameName,
             teamId: r.teamId,
             status: r.status,
+            paymentStatus: r.paymentStatus,
           })),
       teams: teams.map((tm) => ({
         ...tm,
@@ -212,6 +228,16 @@ export function createTournamentService(store, ludoService, broadcaster) {
       rewardPoints,
       status = 'registration_open',
       scoringRules,
+      entryFeeInr = 0,
+      firstPrizeInr = 0,
+      secondPrizeInr = 0,
+      teamLimit = 0,
+      playersPerTeam = 0,
+      stageFormat = '',
+      paymentUpiId = '',
+      paymentQrUrl = '',
+      posterUrl = '',
+      roadmapUrl = '',
     } = payload || {};
 
     if (!['free-fire', 'bgmi', 'ludo'].includes(gameSlug)) {
@@ -258,6 +284,16 @@ export function createTournamentService(store, ludoService, broadcaster) {
         placementPoints: { 1: 100, 2: 75, 3: 55, 4: 40, 5: 30 },
       },
       rewardPoints: Math.max(0, Number(rewardPoints ?? 200)),
+      entryFeeInr: Math.max(0, Number(entryFeeInr || 0)),
+      firstPrizeInr: Math.max(0, Number(firstPrizeInr || 0)),
+      secondPrizeInr: Math.max(0, Number(secondPrizeInr || 0)),
+      teamLimit: Math.max(0, Number(teamLimit || 0)),
+      playersPerTeam: Math.max(0, Number(playersPerTeam || 0)),
+      stageFormat: String(stageFormat || '').trim().slice(0, 64),
+      paymentUpiId: String(paymentUpiId || '').trim().slice(0, 120),
+      paymentQrUrl: String(paymentQrUrl || '').trim().slice(0, 500),
+      posterUrl: String(posterUrl || '').trim().slice(0, 500),
+      roadmapUrl: String(roadmapUrl || '').trim().slice(0, 500),
       status,
       createdBy: adminUser.id,
       createdAt: now,
@@ -333,12 +369,26 @@ export function createTournamentService(store, ludoService, broadcaster) {
       throw new Error('Tournament participant limit has been reached');
     }
 
-    const { inGameName, inGameId, teamName, joinInviteCode, members = [] } = payload || {};
+    const { inGameName, inGameId, teamName, joinInviteCode, members = [], paymentRef = '' } =
+      payload || {};
     if (!inGameName || String(inGameName).trim().length < 2) {
       throw new Error('In-game name (IGN) is required');
     }
     if (!inGameId || String(inGameId).trim().length < 3) {
       throw new Error('In-game ID is required');
+    }
+
+    const entryFee = Number(trn.entryFeeInr || 0);
+    const cleanPayRef = String(paymentRef || '').trim().slice(0, 64);
+    if (entryFee > 0 && cleanPayRef.length < 4) {
+      throw new Error(`Payment Transaction / UTR ID required for ₹${entryFee} entry fee`);
+    }
+
+    if (Number(trn.teamLimit || 0) > 0 && !joinInviteCode) {
+      const currentTeamCount = db.teams.filter((tm) => tm.tournamentId === tournamentId).length;
+      if (currentTeamCount >= Number(trn.teamLimit)) {
+        throw new Error(`All ${trn.teamLimit} team slots are currently filled`);
+      }
     }
 
     const isTeamFormat = /duo|squad|tdm/i.test(trn.matchFormat);
@@ -411,6 +461,7 @@ export function createTournamentService(store, ludoService, broadcaster) {
       }
     }
 
+    const requiresApproval = entryFee > 0;
     const registration = {
       id: id('reg'),
       tournamentId,
@@ -419,7 +470,10 @@ export function createTournamentService(store, ludoService, broadcaster) {
       teamId,
       inGameName: String(inGameName).trim(),
       inGameId: String(inGameId).trim(),
-      status: 'registered',
+      status: requiresApproval ? 'pending_payment' : 'registered',
+      paymentStatus: requiresApproval ? 'pending_approval' : 'free',
+      paymentAmountInr: entryFee,
+      paymentRef: cleanPayRef,
       registeredAt: new Date().toISOString(),
     };
 
@@ -428,8 +482,10 @@ export function createTournamentService(store, ludoService, broadcaster) {
       id: id('ntf'),
       userId: user.id,
       gameSlug: trn.gameSlug,
-      title: `Registered: ${trn.name}`,
-      message: `Your registration (${trn.matchFormat}) is confirmed. Room credentials will unlock at release time.`,
+      title: requiresApproval ? `Payment Submitted: ${trn.name}` : `Registered: ${trn.name}`,
+      message: requiresApproval
+        ? `Entry payment ₹${entryFee} (Ref: ${cleanPayRef}) received. Waiting for Admin payment approval.`
+        : `Your registration (${trn.matchFormat}) is confirmed. Room credentials will unlock at release time.`,
       isRead: false,
       createdAt: new Date().toISOString(),
     });
@@ -968,11 +1024,89 @@ export function createTournamentService(store, ludoService, broadcaster) {
     return { ok: true };
   }
 
+  function verifyRegistrationPayment(adminUser, regId, { approve = true, note = '' } = {}) {
+    const db = store.getState();
+    const reg = db.registrations.find((r) => r.id === regId);
+    if (!reg) throw new Error('Registration not found');
+    const trn = db.arenaTournaments.find((t) => t.id === reg.tournamentId);
+    const now = new Date().toISOString();
+
+    if (approve) {
+      reg.paymentStatus = 'approved';
+      reg.status = 'registered';
+      reg.approvedAt = now;
+      reg.approvedBy = adminUser.id;
+      reg.adminNote = String(note || '').trim();
+      db.notifications.unshift({
+        id: id('ntf'),
+        userId: reg.userId,
+        gameSlug: reg.gameSlug,
+        title: `Registration Successfully Confirmed!`,
+        message: `Your ₹${reg.paymentAmountInr || trn?.entryFeeInr || 0} payment (UTR: ${reg.paymentRef || 'Verified'}) for ${trn?.name || 'Tournament'} has been approved by Admin. Registration Successfully!`,
+        isRead: false,
+        createdAt: now,
+      });
+    } else {
+      reg.paymentStatus = 'rejected';
+      reg.status = 'cancelled';
+      reg.rejectedAt = now;
+      reg.approvedBy = adminUser.id;
+      reg.adminNote = String(note || '').trim();
+      if (reg.teamId) {
+        const tm = db.teams.find((t) => t.id === reg.teamId);
+        if (tm && tm.captainId === reg.userId) {
+          db.teams = db.teams.filter((t) => t.id !== reg.teamId);
+        }
+      }
+      db.notifications.unshift({
+        id: id('ntf'),
+        userId: reg.userId,
+        gameSlug: reg.gameSlug,
+        title: `Payment Not Verified: ${trn?.name || 'Tournament'}`,
+        message:
+          reg.adminNote ||
+          `Your payment proof (${reg.paymentRef || 'N/A'}) could not be verified. Please contact Admin.`,
+        isRead: false,
+        createdAt: now,
+      });
+    }
+
+    logAdmin(adminUser.id, approve ? 'APPROVE_PAYMENT' : 'REJECT_PAYMENT', 'registration', regId, {
+      tournamentId: reg.tournamentId,
+      userId: reg.userId,
+      paymentRef: reg.paymentRef,
+    });
+    store.save();
+    return {
+      ...reg,
+      player: getUserPublic(reg.userId),
+      tournamentName: trn?.name || reg.tournamentId,
+    };
+  }
+
+  function updatePaymentSettings(adminUser, { upiId, merchantName, customQrUrl } = {}) {
+    const db = store.getState();
+    db.paymentSettings = {
+      upiId: String(upiId ?? db.paymentSettings?.upiId ?? '').trim().slice(0, 120),
+      merchantName: String(merchantName ?? db.paymentSettings?.merchantName ?? 'ESPORTS ARENA')
+        .trim()
+        .slice(0, 48),
+      customQrUrl: String(customQrUrl ?? db.paymentSettings?.customQrUrl ?? '').trim().slice(0, 500),
+    };
+    logAdmin(adminUser.id, 'UPDATE_PAYMENT_SETTINGS', 'settings', 'upi', {
+      upiId: db.paymentSettings.upiId,
+      hasCustomQr: Boolean(db.paymentSettings.customQrUrl),
+    });
+    store.save();
+    return db.paymentSettings;
+  }
+
   // --- ADMIN OVERVIEW & CMS ---
   function getAdminOverview() {
     const db = store.getState();
     return {
       games: getGameStatsSummary(),
+      paymentSettings: db.paymentSettings || { upiId: '', merchantName: 'ESPORTS ARENA', customQrUrl: '' },
       players: db.users.map((u) => ({
         ...ludoService.sanitizeUser(u),
         stats: db.stats[u.id] || null,
@@ -983,6 +1117,7 @@ export function createTournamentService(store, ludoService, broadcaster) {
       registrations: db.registrations.map((r) => ({
         ...r,
         player: getUserPublic(r.userId),
+        team: r.teamId ? db.teams.find((t) => t.id === r.teamId) || null : null,
         tournamentName:
           db.arenaTournaments.find((t) => t.id === r.tournamentId)?.name || r.tournamentId,
       })),
@@ -1082,6 +1217,8 @@ export function createTournamentService(store, ludoService, broadcaster) {
     createTournament,
     updateTournament,
     registerForTournament,
+    verifyRegistrationPayment,
+    updatePaymentSettings,
     addTeamMember,
     removeTeamMember,
     createMatchRoom,

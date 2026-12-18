@@ -73,6 +73,11 @@ export function createStore(dataFilePath) {
       announcements: [],
       notifications: [],
       adminLogs: [],
+      paymentSettings: {
+        upiId: process.env.UPI_ID || '',
+        merchantName: 'ESPORTS ARENA',
+        customQrUrl: '',
+      },
     };
   }
 
@@ -201,6 +206,7 @@ export function createStore(dataFilePath) {
     if (!loaded.notifications) loaded.notifications = defaults.notifications;
     if (!loaded.adminLogs) loaded.adminLogs = defaults.adminLogs;
     if (!loaded.coinTransactions) loaded.coinTransactions = [];
+    if (!loaded.paymentSettings) loaded.paymentSettings = defaults.paymentSettings;
     return purgeDemoData(loaded);
   }
 
