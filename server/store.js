@@ -301,6 +301,7 @@ export function createStore(dataFilePath) {
         'Content-Type': 'application/json',
         Prefer: 'resolution=merge-duplicates',
       },
+      signal: AbortSignal.timeout(10000),
       body: JSON.stringify({
         id: 'main',
         state_json: snapshot,
@@ -335,6 +336,7 @@ export function createStore(dataFilePath) {
             apikey: key,
             Authorization: `Bearer ${key}`,
           },
+          signal: AbortSignal.timeout(8000),
         }
       );
       if (!res.ok) {
