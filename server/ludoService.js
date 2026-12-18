@@ -1203,6 +1203,17 @@ export function createLudoService(store, broadcaster) {
     return { myMatches, allMatches };
   }
 
+  function deleteTournament(tournamentId) {
+    const db = store.getState();
+    if (!db.tournaments.some((t) => t.id === tournamentId)) {
+      throw new Error('Ludo tournament not found');
+    }
+    db.tournaments = db.tournaments.filter((t) => t.id !== tournamentId);
+    store.save();
+    broadcaster.broadcastChannel('tournaments', 'tournament_deleted', { id: tournamentId });
+    return { ok: true, id: tournamentId };
+  }
+
   return {
     sanitizeUser,
     listRooms,
@@ -1226,6 +1237,7 @@ export function createLudoService(store, broadcaster) {
     listTournaments,
     getTournament,
     createTournament,
+    deleteTournament,
     joinTournament,
     startTournament,
     launchTournamentMatch,

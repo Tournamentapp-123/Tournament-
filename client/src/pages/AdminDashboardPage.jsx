@@ -25,6 +25,7 @@ import {
   Unlock,
   CheckCircle2,
   Loader2,
+  Trash2,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { GAME_FORMATS } from '../lib/formats.js';
@@ -58,6 +59,7 @@ export default function AdminDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [confirmDeleteKey, setConfirmDeleteKey] = useState('');
 
   // Create Tournament form
   const [trnGame, setTrnGame] = useState('free-fire');
@@ -229,6 +231,43 @@ export default function AdminDashboardPage() {
     } catch (err) {
       setError(err.message);
     }
+  }
+
+  async function handleDeleteItem(deleteKey, endpoint, label) {
+    if (confirmDeleteKey !== deleteKey) {
+      setConfirmDeleteKey(deleteKey);
+      setTimeout(() => {
+        setConfirmDeleteKey((cur) => (cur === deleteKey ? '' : cur));
+      }, 4000);
+      return;
+    }
+    setConfirmDeleteKey('');
+    setError('');
+    try {
+      await apiRequest(endpoint, { method: 'DELETE' });
+      setNotice(`${label} deleted.`);
+      await loadAdmin();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  function renderDeleteBtn(deleteKey, endpoint, label) {
+    const armed = confirmDeleteKey === deleteKey;
+    return (
+      <button
+        type="button"
+        onClick={() => handleDeleteItem(deleteKey, endpoint, label)}
+        className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition ${
+          armed
+            ? 'bg-rose-600 text-white'
+            : 'border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100'
+        }`}
+      >
+        <Trash2 className="h-3.5 w-3.5" />
+        {armed ? 'Confirm Delete?' : 'Delete'}
+      </button>
+    );
   }
 
   async function handleCreateLudoTournament(e) {
@@ -587,26 +626,29 @@ export default function AdminDashboardPage() {
                   </div>
                 )}
               </div>
-              <select
-                value={t.status}
-                onChange={(e) => handleUpdateStatus(t.id, e.target.value)}
-                className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold"
-              >
-                {[
-                  'draft',
-                  'published',
-                  'registration_open',
-                  'registration_closed',
-                  'upcoming',
-                  'ongoing',
-                  'completed',
-                  'cancelled',
-                ].map((st) => (
-                  <option key={st} value={st}>
-                    {st.replace('_', ' ')}
-                  </option>
-                ))}
-              </select>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={t.status}
+                  onChange={(e) => handleUpdateStatus(t.id, e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold"
+                >
+                  {[
+                    'draft',
+                    'published',
+                    'registration_open',
+                    'registration_closed',
+                    'upcoming',
+                    'ongoing',
+                    'completed',
+                    'cancelled',
+                  ].map((st) => (
+                    <option key={st} value={st}>
+                      {st.replace('_', ' ')}
+                    </option>
+                  ))}
+                </select>
+                {renderDeleteBtn(`trn-${t.id}`, `/api/admin/tournaments/${t.id}`, t.name)}
+              </div>
             </div>
           ))}
         </div>
@@ -806,12 +848,19 @@ export default function AdminDashboardPage() {
                       ({lt.mode.toUpperCase()} &bull; {lt.formatType || 'knockout'})
                     </span>
                   </div>
-                  <Link
-                    to="/games/ludo/tournaments"
-                    className="rounded-lg bg-blue-600 px-3 py-1.5 font-bold text-white"
-                  >
-                    Manage Bracket
-                  </Link>
+                  <div className="flex items-center gap-2">
+                    <Link
+                      to="/games/ludo/tournaments"
+                      className="rounded-lg bg-blue-600 px-3 py-1.5 font-bold text-white"
+                    >
+                      Manage Bracket
+                    </Link>
+                    {renderDeleteBtn(
+                      `ludo-${lt.id}`,
+                      `/api/admin/ludo-tournaments/${lt.id}`,
+                      lt.title
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -877,24 +926,31 @@ export default function AdminDashboardPage() {
                       )}
                     </div>
 
-                    {r.status === 'pending_payment' && (
-                      <div className="flex shrink-0 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleVerifyPayment(r.id, true)}
-                          className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-black text-white hover:bg-emerald-700"
-                        >
-                          Approve Payment
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleVerifyPayment(r.id, false)}
-                          className="rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50"
-                        >
-                          Reject
-                        </button>
-                      </div>
-                    )}
+                    <div className="flex shrink-0 flex-wrap gap-2">
+                      {r.status === 'pending_payment' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleVerifyPayment(r.id, true)}
+                            className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-black text-white hover:bg-emerald-700"
+                          >
+                            Approve Payment
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleVerifyPayment(r.id, false)}
+                            className="rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50"
+                          >
+                            Reject
+                          </button>
+                        </>
+                      )}
+                      {renderDeleteBtn(
+                        `reg-${r.id}`,
+                        `/api/admin/registrations/${r.id}`,
+                        `Registration (${r.inGameName})`
+                      )}
+                    </div>
                   </div>
                 ))
               )}
@@ -1226,6 +1282,11 @@ export default function AdminDashboardPage() {
                             <Unlock className="h-3.5 w-3.5" />
                             {rm.isReleased ? 'Lock Room' : 'Release Now'}
                           </button>
+                          {renderDeleteBtn(
+                            `rm-${rm.id}`,
+                            `/api/admin/rooms/${rm.id}`,
+                            rm.roomName
+                          )}
                         </div>
                       </div>
 
@@ -1349,19 +1410,26 @@ export default function AdminDashboardPage() {
                     <strong>{r.player?.displayName || r.userId}</strong> &bull; {r.tournamentName}{' '}
                     &bull; #{r.placement} ({r.kills} Kills = {r.totalPoints} pts)
                   </div>
-                  {r.verified ? (
-                    <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-2.5 py-1 font-bold text-emerald-700">
-                      <CheckCircle2 className="h-3.5 w-3.5" /> Verified
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => handleVerifyResult(r.id)}
-                      className="rounded-lg bg-emerald-600 px-3 py-1.5 font-black text-white hover:bg-emerald-700"
-                    >
-                      Verify &amp; Publish
-                    </button>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {r.verified ? (
+                      <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-2.5 py-1 font-bold text-emerald-700">
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Verified
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleVerifyResult(r.id)}
+                        className="rounded-lg bg-emerald-600 px-3 py-1.5 font-black text-white hover:bg-emerald-700"
+                      >
+                        Verify &amp; Publish
+                      </button>
+                    )}
+                    {renderDeleteBtn(
+                      `res-${r.id}`,
+                      `/api/admin/results/${r.id}`,
+                      'Match Result'
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -1388,76 +1456,110 @@ export default function AdminDashboardPage() {
         )}
 
         {section === 'banners' && (
-          <form
-            onSubmit={handleCreateBanner}
-            className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-          >
-            <h2 className="text-base font-black text-slate-900">Publish Promotional Banner</h2>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <select
-                value={bnrGame}
-                onChange={(e) => setBnrGame(e.target.value)}
-                className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
-              >
-                <option value="free-fire">Free Fire</option>
-                <option value="bgmi">BGMI</option>
-                <option value="ludo">Ludo</option>
-              </select>
-              <input
-                type="text"
-                required
-                value={bnrTitle}
-                onChange={(e) => setBnrTitle(e.target.value)}
-                placeholder="Banner Title"
-                className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
-              />
-              <input
-                type="text"
-                required
-                value={bnrSub}
-                onChange={(e) => setBnrSub(e.target.value)}
-                placeholder="Banner Subtitle"
-                className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
-              />
-            </div>
-            <button
-              type="submit"
-              className="rounded-xl bg-blue-600 px-5 py-2 text-xs font-black text-white"
+          <div className="space-y-4">
+            <form
+              onSubmit={handleCreateBanner}
+              className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
             >
-              Add Banner
-            </button>
-          </form>
+              <h2 className="text-base font-black text-slate-900">Publish Promotional Banner</h2>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <select
+                  value={bnrGame}
+                  onChange={(e) => setBnrGame(e.target.value)}
+                  className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                >
+                  <option value="free-fire">Free Fire</option>
+                  <option value="bgmi">BGMI</option>
+                  <option value="ludo">Ludo</option>
+                </select>
+                <input
+                  type="text"
+                  required
+                  value={bnrTitle}
+                  onChange={(e) => setBnrTitle(e.target.value)}
+                  placeholder="Banner Title"
+                  className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                />
+                <input
+                  type="text"
+                  required
+                  value={bnrSub}
+                  onChange={(e) => setBnrSub(e.target.value)}
+                  placeholder="Banner Subtitle"
+                  className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <button
+                type="submit"
+                className="rounded-xl bg-blue-600 px-5 py-2 text-xs font-black text-white"
+              >
+                Add Banner
+              </button>
+            </form>
+            <div className="space-y-2">
+              {(data.banners || []).map((b) => (
+                <div
+                  key={b.id}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3.5 text-xs"
+                >
+                  <div>
+                    <div className="font-black text-slate-900">
+                      [{b.gameSlug?.toUpperCase()}] {b.title}
+                    </div>
+                    <div className="text-slate-500">{b.subtitle}</div>
+                  </div>
+                  {renderDeleteBtn(`bnr-${b.id}`, `/api/admin/banners/${b.id}`, b.title)}
+                </div>
+              ))}
+            </div>
+          </div>
         )}
 
         {section === 'announcements' && (
-          <form
-            onSubmit={handleCreateAnnouncement}
-            className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-          >
-            <h2 className="text-base font-black text-slate-900">Publish Platform Announcement</h2>
-            <input
-              type="text"
-              required
-              value={annTitle}
-              onChange={(e) => setAnnTitle(e.target.value)}
-              placeholder="Announcement Headline"
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-            />
-            <input
-              type="text"
-              required
-              value={annMsg}
-              onChange={(e) => setAnnMsg(e.target.value)}
-              placeholder="Announcement Details"
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-            />
-            <button
-              type="submit"
-              className="rounded-xl bg-blue-600 px-5 py-2 text-xs font-black text-white"
+          <div className="space-y-4">
+            <form
+              onSubmit={handleCreateAnnouncement}
+              className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
             >
-              Publish Announcement
-            </button>
-          </form>
+              <h2 className="text-base font-black text-slate-900">Publish Platform Announcement</h2>
+              <input
+                type="text"
+                required
+                value={annTitle}
+                onChange={(e) => setAnnTitle(e.target.value)}
+                placeholder="Announcement Headline"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+              <input
+                type="text"
+                required
+                value={annMsg}
+                onChange={(e) => setAnnMsg(e.target.value)}
+                placeholder="Announcement Details"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+              <button
+                type="submit"
+                className="rounded-xl bg-blue-600 px-5 py-2 text-xs font-black text-white"
+              >
+                Publish Announcement
+              </button>
+            </form>
+            <div className="space-y-2">
+              {(data.announcements || []).map((a) => (
+                <div
+                  key={a.id}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3.5 text-xs"
+                >
+                  <div>
+                    <div className="font-black text-slate-900">{a.title}</div>
+                    <div className="text-slate-500">{a.message}</div>
+                  </div>
+                  {renderDeleteBtn(`ann-${a.id}`, `/api/admin/announcements/${a.id}`, a.title)}
+                </div>
+              ))}
+            </div>
+          </div>
         )}
 
         {section === 'notifications' && (

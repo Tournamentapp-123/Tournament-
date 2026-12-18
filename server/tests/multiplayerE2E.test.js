@@ -597,6 +597,30 @@ test('Two separate player accounts: rooms, live WS gameplay, reconnection, match
     const afterApproveView = await api(baseUrl, `/api/tournaments/${paidCupId}`, { token: t1 });
     assert.equal(afterApproveView.data.tournament.isPaymentApproved, true);
 
+    // 11. Test Admin Delete (Role Guard + Room Delete + Cascading Tournament Delete)
+    const nonAdminDel = await api(baseUrl, `/api/admin/tournaments/${paidCupId}`, {
+      method: 'DELETE',
+      token: t1,
+    });
+    assert.equal(nonAdminDel.status, 403);
+
+    const delRoomRes = await api(baseUrl, `/api/admin/rooms/${ffRoom.data.room.id}`, {
+      method: 'DELETE',
+      token: adminToken,
+    });
+    assert.equal(delRoomRes.status, 200);
+    assert.equal(delRoomRes.data.ok, true);
+
+    const delCupRes = await api(baseUrl, `/api/admin/tournaments/${paidCupId}`, {
+      method: 'DELETE',
+      token: adminToken,
+    });
+    assert.equal(delCupRes.status, 200);
+    assert.equal(delCupRes.data.ok, true);
+
+    const deletedCupView = await api(baseUrl, `/api/tournaments/${paidCupId}`, { token: t1 });
+    assert.equal(deletedCupView.status, 404);
+
     // Verify all dedicated SPA routes return HTTP 200 HTML from production build
     for (const route of [
       '/',

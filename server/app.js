@@ -647,6 +647,62 @@ export function createArenaServer({ dataFilePath, enableTimer = true } = {}) {
     }
   });
 
+  app.delete('/api/admin/tournaments/:id', requireAuth, requireAdmin, (req, res) => {
+    try {
+      res.json(tournamentService.deleteTournament(req.user, req.params.id));
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.delete('/api/admin/rooms/:roomId', requireAuth, requireAdmin, (req, res) => {
+    try {
+      res.json(tournamentService.deleteMatchRoom(req.user, req.params.roomId));
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.delete('/api/admin/registrations/:regId', requireAuth, requireAdmin, (req, res) => {
+    try {
+      res.json(tournamentService.deleteRegistration(req.user, req.params.regId));
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.delete('/api/admin/results/:resultId', requireAuth, requireAdmin, (req, res) => {
+    try {
+      res.json(tournamentService.deleteMatchResult(req.user, req.params.resultId));
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.delete('/api/admin/banners/:id', requireAuth, requireAdmin, (req, res) => {
+    try {
+      res.json(tournamentService.deleteBanner(req.user, req.params.id));
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.delete('/api/admin/announcements/:id', requireAuth, requireAdmin, (req, res) => {
+    try {
+      res.json(tournamentService.deleteAnnouncement(req.user, req.params.id));
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  app.delete('/api/admin/ludo-tournaments/:id', requireAuth, requireAdmin, (req, res) => {
+    try {
+      res.json(ludoService.deleteTournament(req.params.id));
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
   app.post('/api/admin/results/:resultId/verify', requireAuth, requireAdmin, (req, res) => {
     try {
       const result = tournamentService.verifyMatchResult(

@@ -1210,28 +1210,116 @@ export function createTournamentService(store, ludoService, broadcaster) {
     return ludoService.sanitizeUser(player);
   }
 
+  // --- ADMIN DELETE OPERATIONS ---
+  function deleteTournament(adminUser, tournamentId) {
+    const db = store.getState();
+    const trn = db.arenaTournaments.find((t) => t.id === tournamentId);
+    if (!trn) throw new Error('Tournament not found');
+    db.arenaTournaments = db.arenaTournaments.filter((t) => t.id !== tournamentId);
+    db.registrations = db.registrations.filter((r) => r.tournamentId !== tournamentId);
+    db.teams = db.teams.filter((tm) => tm.tournamentId !== tournamentId);
+    db.matchRooms = db.matchRooms.filter((rm) => rm.tournamentId !== tournamentId);
+    db.matchResults = db.matchResults.filter((rs) => rs.tournamentId !== tournamentId);
+    logAdmin(adminUser.id, 'DELETE_TOURNAMENT', 'tournament', tournamentId, { name: trn.name });
+    store.save();
+    broadcaster.broadcastChannel('arena', 'tournament_catalog_updated', { gameSlug: trn.gameSlug });
+    return { ok: true, id: tournamentId };
+  }
+
+  function deleteMatchRoom(adminUser, roomId) {
+    const db = store.getState();
+    const rm = db.matchRooms.find((r) => r.id === roomId);
+    if (!rm) throw new Error('Room not found');
+    db.matchRooms = db.matchRooms.filter((r) => r.id !== roomId);
+    logAdmin(adminUser.id, 'DELETE_MATCH_ROOM', 'match_room', roomId, { roomName: rm.roomName });
+    store.save();
+    return { ok: true, id: roomId };
+  }
+
+  function deleteRegistration(adminUser, regId) {
+    const db = store.getState();
+    const reg = db.registrations.find((r) => r.id === regId);
+    if (!reg) throw new Error('Registration not found');
+    db.registrations = db.registrations.filter((r) => r.id !== regId);
+    if (reg.teamId) {
+      const tm = db.teams.find((t) => t.id === reg.teamId);
+      if (tm && tm.captainId === reg.userId) {
+        db.teams = db.teams.filter((t) => t.id !== reg.teamId);
+      } else if (tm) {
+        tm.members = (tm.members || []).filter((m) => m.userId !== reg.userId);
+      }
+    }
+    for (const rm of db.matchRooms) {
+      if (rm.tournamentId === reg.tournamentId && Array.isArray(rm.assignedUserIds)) {
+        rm.assignedUserIds = rm.assignedUserIds.filter((uid) => uid !== reg.userId);
+      }
+    }
+    logAdmin(adminUser.id, 'DELETE_REGISTRATION', 'registration', regId, {
+      tournamentId: reg.tournamentId,
+      userId: reg.userId,
+    });
+    store.save();
+    return { ok: true, id: regId };
+  }
+
+  function deleteMatchResult(adminUser, resultId) {
+    const db = store.getState();
+    const res = db.matchResults.find((r) => r.id === resultId);
+    if (!res) throw new Error('Result not found');
+    db.matchResults = db.matchResults.filter((r) => r.id !== resultId);
+    logAdmin(adminUser.id, 'DELETE_RESULT', 'match_result', resultId, {
+      tournamentId: res.tournamentId,
+    });
+    store.save();
+    return { ok: true, id: resultId };
+  }
+
+  function deleteBanner(adminUser, bannerId) {
+    const db = store.getState();
+    if (!db.banners.some((b) => b.id === bannerId)) throw new Error('Banner not found');
+    db.banners = db.banners.filter((b) => b.id !== bannerId);
+    logAdmin(adminUser.id, 'DELETE_BANNER', 'banner', bannerId, {});
+    store.save();
+    return { ok: true, id: bannerId };
+  }
+
+  function deleteAnnouncement(adminUser, annId) {
+    const db = store.getState();
+    if (!db.announcements.some((a) => a.id === annId)) throw new Error('Announcement not found');
+    db.announcements = db.announcements.filter((a) => a.id !== annId);
+    logAdmin(adminUser.id, 'DELETE_ANNOUNCEMENT', 'announcement', annId, {});
+    store.save();
+    return { ok: true, id: annId };
+  }
+
   return {
     getGameStatsSummary,
     listTournaments,
     getTournamentById,
     createTournament,
     updateTournament,
+    deleteTournament,
     registerForTournament,
     verifyRegistrationPayment,
+    deleteRegistration,
     updatePaymentSettings,
     addTeamMember,
     removeTeamMember,
     createMatchRoom,
     updateMatchRoomPlayers,
     releaseMatchRoom,
+    deleteMatchRoom,
     submitMatchResult,
     verifyMatchResult,
+    deleteMatchResult,
     getLeaderboard,
     getPlayerDashboard,
     markNotificationsRead,
     getAdminOverview,
     createBanner,
+    deleteBanner,
     createAnnouncement,
+    deleteAnnouncement,
     sendNotification,
     grantVirtualPoints,
   };
