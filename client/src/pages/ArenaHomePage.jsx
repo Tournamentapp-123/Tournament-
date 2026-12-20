@@ -346,7 +346,7 @@ export default function ArenaHomePage() {
             <Link
               key={card.title}
               to={card.to}
-              className="liquid-glass group overflow-hidden rounded-2xl transition hover:-translate-y-1 hover:shadow-xl"
+              className="liquid-glass group overflow-hidden rounded-2xl transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.96]"
             >
               <div
                 className={`relative aspect-square overflow-hidden bg-gradient-to-br ${card.bg}`}
@@ -356,7 +356,7 @@ export default function ArenaHomePage() {
                   alt={card.title}
                   loading="lazy"
                   decoding="async"
-                  className="h-full w-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
+                  className="h-full w-full transform-gpu object-cover object-center transition-transform duration-150 group-hover:scale-105"
                 />
                 <span className="absolute right-1.5 top-1.5 rounded-md bg-black/55 px-1.5 py-0.5 text-[9px] font-black tracking-wider text-amber-300 backdrop-blur-sm">
                   {card.tag}

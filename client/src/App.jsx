@@ -1,4 +1,4 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
@@ -104,17 +104,34 @@ function AppShell() {
   const isLudoGameScreen = location.pathname.startsWith('/games/ludo/play/');
   const themeBackdrop = getGameThemeBackdrop(location.pathname);
 
+  // Silently preload popular game & tab chunks right after initial render for 0ms navigation
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      import('./pages/FreeFirePage.jsx').catch(() => {});
+      import('./pages/BgmiPage.jsx').catch(() => {});
+      import('./pages/LudoHubPage.jsx').catch(() => {});
+      import('./pages/LeaderboardPage.jsx').catch(() => {});
+      import('./pages/PromotionsPage.jsx').catch(() => {});
+      import('./pages/RewardsPage.jsx').catch(() => {});
+      import('./pages/ProfilePage.jsx').catch(() => {});
+    }, 800);
+    return () => clearTimeout(timer);
+  }, []);
+
   return (
     <div className="relative min-h-screen overflow-x-hidden text-slate-900">
-      {/* Single Lightweight GPU-Promoted Blurred Game Backdrop */}
+      {/* Frozen GPU Bitmap Backdrop for 120fps Mobile Scrolling */}
       {!isLudoGameScreen && (
-        <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-[#eef5ff]">
+        <div
+          style={{ contain: 'strict' }}
+          className="pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-[#eaf2ff] transform-gpu"
+        >
           <img
             src={themeBackdrop.image}
             alt=""
             aria-hidden="true"
             decoding="async"
-            className="h-full w-full scale-105 transform-gpu object-cover object-center opacity-50 blur-xl saturate-125"
+            className="h-full w-full scale-105 transform-gpu object-cover object-center opacity-40 blur-md"
           />
           <div className={`absolute inset-0 bg-gradient-to-b ${themeBackdrop.veil}`} />
         </div>

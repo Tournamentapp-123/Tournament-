@@ -526,9 +526,9 @@ export default function LudoBoard({
               style={{
                 top: `${token.topPct}%`,
                 left: `${token.leftPct}%`,
-                transform: `translate(-50%, -62%) scale(${scale})`,
+                transform: `translate3d(-50%, -62%, 0) scale(${scale})`,
               }}
-              className={`touch-manipulation absolute flex h-[6.8%] w-[5.8%] min-h-[22px] min-w-[20px] items-center justify-center transition-all duration-100 ease-out ${
+              className={`touch-manipulation absolute flex h-[6.8%] w-[5.8%] min-h-[22px] min-w-[20px] items-center justify-center transition-[top,left,transform] duration-75 ease-out will-change-transform ${
                 isMovable
                   ? 'pointer-events-auto z-30 cursor-pointer hover:scale-125'
                   : isHopping

@@ -34,7 +34,7 @@ export default function BottomNav() {
             <Link
               key={to}
               to={to}
-              className={`flex flex-col items-center justify-center py-2.5 text-[11px] font-bold transition ${
+              className={`flex flex-col items-center justify-center py-2.5 text-[11px] font-bold transition-transform duration-100 active:scale-90 ${
                 active ? 'text-blue-600' : 'text-slate-500 hover:text-slate-800'
               }`}
             >

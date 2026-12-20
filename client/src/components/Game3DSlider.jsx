@@ -75,8 +75,8 @@ export default function Game3DSlider({ gamesSummary = {} }) {
   function handleTouchEnd(e) {
     if (touchStartX.current === null) return;
     const delta = e.changedTouches[0].clientX - touchStartX.current;
-    if (delta > 40) goPrev();
-    else if (delta < -40) goNext();
+    if (delta > 22) goPrev();
+    else if (delta < -22) goNext();
     touchStartX.current = null;
   }
 
@@ -120,7 +120,7 @@ export default function Game3DSlider({ gamesSummary = {} }) {
       <div
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
-        className="perspective-3d-stage relative mt-4 h-[435px] w-full overflow-hidden sm:h-[455px]"
+        className="perspective-3d-stage relative mt-4 h-[435px] w-full touch-pan-y overflow-hidden sm:h-[455px]"
       >
         {GAMES.map((g, idx) => {
           const Icon = g.icon;
@@ -145,13 +145,13 @@ export default function Game3DSlider({ gamesSummary = {} }) {
                 if (!isCenter) setActiveIndex(idx);
               }}
               style={{
-                transform: `translate(-50%, -50%) translateX(${translateX}%) rotateY(${rotateY}deg) scale(${scale})`,
+                transform: `translate3d(-50%, -50%, 0) translateX(${translateX}%) rotateY(${rotateY}deg) scale(${scale})`,
                 zIndex,
                 opacity,
-                boxShadow: isCenter ? `0 24px 48px -12px ${g.glow}` : undefined,
+                willChange: 'transform',
               }}
-              className={`liquid-glass absolute left-1/2 top-1/2 w-[78%] max-w-[340px] overflow-hidden rounded-3xl transition-all duration-500 ease-out sm:w-[340px] ${
-                isCenter ? 'cursor-default' : 'cursor-pointer hover:opacity-95'
+              className={`liquid-glass absolute left-1/2 top-1/2 w-[78%] max-w-[340px] overflow-hidden rounded-3xl transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] sm:w-[340px] ${
+                isCenter ? 'cursor-default shadow-xl' : 'cursor-pointer hover:opacity-95'
               }`}
             >
               {/* Glossy 3D Card Header Artwork (Full Clean Banner Image) */}
