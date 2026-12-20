@@ -22,9 +22,43 @@ import {
   Swords,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
+import { arenaSocket } from '../lib/ws.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { GAME_BANNER_IMAGES, getTournamentImage } from '../lib/gameImages.js';
 import FreeFireClashSquadPanel from './FreeFireClashSquadPanel.jsx';
+
+function getRegistrationState(trn) {
+  if (!trn) return { open: false, label: 'Closed', message: '' };
+  if (trn.status === 'upcoming' || trn.status === 'published') {
+    return {
+      open: false,
+      label: 'Upcoming',
+      message: 'Tournament is Upcoming — Registration form is hidden until Admin opens registration.',
+    };
+  }
+  if (trn.status !== 'registration_open') {
+    return {
+      open: false,
+      label: 'Registration Closed',
+      message: `Registration Closed (${trn.status.replace('_', ' ')}).`,
+    };
+  }
+  if (trn.registrationDeadline && new Date(trn.registrationDeadline).getTime() < Date.now()) {
+    return {
+      open: false,
+      label: 'Registration Closed',
+      message: 'Registration Closed — Registration deadline has passed.',
+    };
+  }
+  if (trn.maxParticipants > 0 && Number(trn.currentParticipants || 0) >= Number(trn.maxParticipants)) {
+    return {
+      open: false,
+      label: 'Slots Full',
+      message: 'Registration Closed — Maximum participant slots filled.',
+    };
+  }
+  return { open: true, label: 'Registration Open', message: '' };
+}
 import QrCodeBox from './QrCodeBox.jsx';
 import TeamRosterBanner from './TeamRosterBanner.jsx';
 
@@ -93,6 +127,14 @@ export default function TournamentHub({
 
   useEffect(() => {
     loadAll();
+    const unsub = arenaSocket.subscribe('arena');
+    const offTrn = arenaSocket.on('tournament_updated', () => loadAll());
+    const offCat = arenaSocket.on('tournament_catalog_updated', () => loadAll());
+    return () => {
+      unsub?.();
+      offTrn?.();
+      offCat?.();
+    };
   }, [gameSlug]);
 
   async function openDetails(trnId) {
@@ -499,7 +541,11 @@ export default function TournamentHub({
                       onClick={() => openDetails(trn.id)}
                       className="rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-black text-white hover:bg-blue-700"
                     >
-                      {trn.isRegistered ? 'Registered • View' : 'View & Join'}
+                      {trn.isRegistered
+                        ? 'Registered • View'
+                        : getRegistrationState(trn).open
+                          ? 'View & Join'
+                          : 'View Details'}
                     </button>
                   </div>
                 </div>
@@ -834,7 +880,7 @@ export default function TournamentHub({
                     </div>
                   </form>
                 </div>
-              ) : ['registration_open', 'published', 'upcoming'].includes(selectedTournament.status) ? (
+              ) : getRegistrationState(selectedTournament).open ? (
                 <form
                   onSubmit={handleRegister}
                   className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/60 p-4"
@@ -1040,7 +1086,7 @@ export default function TournamentHub({
                 </form>
               ) : (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-center text-xs font-bold text-amber-800">
-                  Registration status: {selectedTournament.status.replace('_', ' ')} (Ask Admin to set status to "Registration Open" or select you in Room Management)
+                  {getRegistrationState(selectedTournament).message}
                 </div>
               )}
 

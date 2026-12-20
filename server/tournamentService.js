@@ -567,6 +567,13 @@ export function createTournamentService(store, ludoService, broadcaster) {
 
     logAdmin(adminUser.id, 'UPDATE_TOURNAMENT', 'tournament', trn.id, updates);
     store.save();
+    broadcaster.broadcastChannel('arena', 'tournament_updated', {
+      tournamentId: trn.id,
+      gameSlug: trn.gameSlug,
+    });
+    broadcaster.broadcastChannel('arena', 'tournament_catalog_updated', {
+      gameSlug: trn.gameSlug,
+    });
     return enrichTournament(trn, adminUser);
   }
 
@@ -575,8 +582,12 @@ export function createTournamentService(store, ludoService, broadcaster) {
     const trn = db.arenaTournaments.find((t) => t.id === tournamentId);
     if (!trn) throw new Error('Tournament not found');
 
-    if (!['registration_open', 'published', 'upcoming'].includes(trn.status)) {
-      throw new Error(`Registration is currently ${trn.status.replace('_', ' ')}`);
+    if (trn.status !== 'registration_open') {
+      throw new Error(
+        trn.status === 'upcoming' || trn.status === 'published'
+          ? 'Registration has not opened yet (Tournament is Upcoming)'
+          : `Registration is closed (${trn.status.replace('_', ' ')})`
+      );
     }
     if (new Date(trn.registrationDeadline).getTime() < Date.now()) {
       throw new Error('Registration deadline has passed');

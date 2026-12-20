@@ -1153,6 +1153,43 @@ test('Free Fire Clash Squad 4v4 12-Team 15-Match Automated Tournament E2E', asyn
     assert.equal(apkRes.status, 200);
     assert.match(apkRes.headers.get('content-type') || '', /application\/vnd\.android\.package-archive/i);
     assert.match(apkRes.headers.get('content-disposition') || '', /ESPORTS-ARENA\.apk/);
+
+    // 12. Verify Upcoming & Registration Closed Tournaments Strictly Block Registration
+    const upTrn = await api(baseUrl, '/api/admin/tournaments', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        gameSlug: 'free-fire',
+        name: 'Upcoming Guard Test Cup',
+        matchFormat: 'Clash Squad',
+        status: 'upcoming',
+      },
+    });
+    assert.equal(upTrn.status, 201);
+    const upId = upTrn.data.tournament.id;
+
+    const regWhileUpcoming = await api(baseUrl, `/api/tournaments/${upId}/register`, {
+      method: 'POST',
+      token: extraUser.data.token,
+      body: { teamName: 'EarlyBirds', inGameName: 'Early1', inGameId: 'UID_EARLY_1' },
+    });
+    assert.equal(regWhileUpcoming.status, 400);
+    assert.match(regWhileUpcoming.data.error, /Upcoming/i);
+
+    const closeRes = await api(baseUrl, `/api/admin/tournaments/${upId}`, {
+      method: 'PATCH',
+      token: adminToken,
+      body: { status: 'registration_closed' },
+    });
+    assert.equal(closeRes.status, 200);
+
+    const regWhileClosed = await api(baseUrl, `/api/tournaments/${upId}/register`, {
+      method: 'POST',
+      token: extraUser.data.token,
+      body: { teamName: 'LateBirds', inGameName: 'Late1', inGameId: 'UID_LATE_1' },
+    });
+    assert.equal(regWhileClosed.status, 400);
+    assert.match(regWhileClosed.data.error, /closed/i);
   } finally {
     await arena.close();
     if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);

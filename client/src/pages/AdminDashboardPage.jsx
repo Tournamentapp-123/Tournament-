@@ -75,6 +75,7 @@ export default function AdminDashboardPage() {
   const [trnFirstPrize, setTrnFirstPrize] = useState(0);
   const [trnSecondPrize, setTrnSecondPrize] = useState(0);
   const [trnTeamLimit, setTrnTeamLimit] = useState(0);
+  const [trnStatus, setTrnStatus] = useState('registration_open');
   const [trnUpiId, setTrnUpiId] = useState('');
   const [trnWhatsappUrl, setTrnWhatsappUrl] = useState(
     'https://chat.whatsapp.com/ICNPiLldV5K3UDhquMYiMZ?s=cl&p=a&iam=2'
@@ -199,7 +200,7 @@ export default function AdminDashboardPage() {
           paymentUpiId: trnUpiId.trim() || cfgUpiId.trim(),
           whatsappGroupUrl: trnWhatsappUrl.trim() || siteDefaultWaGroup.trim(),
           description: trnDesc,
-          status: 'registration_open',
+          status: trnStatus,
         },
       });
       setTrnName('');
@@ -784,6 +785,20 @@ export default function AdminDashboardPage() {
                 placeholder="e.g. 12"
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
               />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                Initial Status
+              </label>
+              <select
+                value={trnStatus}
+                onChange={(e) => setTrnStatus(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              >
+                <option value="registration_open">Registration Open</option>
+                <option value="upcoming">Upcoming (Form Hidden)</option>
+                <option value="registration_closed">Registration Closed</option>
+              </select>
             </div>
             <div>
               <label className="mb-1 block text-[11px] font-bold text-slate-600">
