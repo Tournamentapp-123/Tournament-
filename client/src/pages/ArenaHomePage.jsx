@@ -15,11 +15,16 @@ import {
   Crosshair,
   ChevronLeft,
   ChevronRight,
+  Download,
+  Smartphone,
+  QrCode,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useSiteSettings } from '../lib/siteInfo.js';
 import { GAME_HERO_IMAGES, GAME_BANNER_IMAGES } from '../lib/gameImages.js';
 import Game3DSlider from '../components/Game3DSlider.jsx';
+import QrCodeBox from '../components/QrCodeBox.jsx';
 
 const OFFICIAL_BANNERS = [
   {
@@ -68,7 +73,11 @@ const EXCLUSIVE_CARDS = [
 
 export default function ArenaHomePage() {
   const { user } = useAuth();
+  const site = useSiteSettings();
   const navigate = useNavigate();
+  const apkDownloadUrl = `${
+    (site?.websiteUrl || '').replace(/\/$/, '') || 'https://tournament-app-v8mh.onrender.com'
+  }/downloads/ESPORTS-ARENA.apk`;
 
   const [banners, setBanners] = useState([]);
   const [gamesSummary, setGamesSummary] = useState({});
@@ -367,6 +376,49 @@ export default function ArenaHomePage() {
               </div>
             </Link>
           ))}
+        </div>
+      </section>
+
+      {/* Official Android APK QR & Direct Download Card */}
+      <section className="rounded-2xl border border-blue-200/80 bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950 p-5 text-white shadow-lg">
+        <div className="flex flex-col items-center gap-5 sm:flex-row sm:justify-between">
+          <div className="space-y-2 text-center sm:text-left">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/30 bg-amber-400/15 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-amber-300">
+              <Smartphone className="h-3.5 w-3.5" /> Official Android App (APK)
+            </div>
+            <h2 className="text-lg font-black text-white sm:text-xl">
+              Download ESPORTS ARENA App
+            </h2>
+            <p className="max-w-md text-xs text-slate-300">
+              Scan this QR code with your phone camera or tap below to download &amp; install{' '}
+              <strong className="text-white">ESPORTS-ARENA.apk</strong> directly on Android.
+            </p>
+            <div className="flex flex-wrap justify-center gap-2.5 pt-1 sm:justify-start">
+              <a
+                href="/downloads/ESPORTS-ARENA.apk"
+                download="ESPORTS-ARENA.apk"
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 px-4 py-2.5 text-xs font-black text-slate-950 shadow transition hover:from-orange-400 hover:to-amber-400"
+              >
+                <Download className="h-4 w-4" />
+                Download APK (697 KB)
+              </a>
+              <a
+                href="/downloads/ESPORTS-ARENA-APK-QR.png"
+                download="ESPORTS-ARENA-APK-QR.png"
+                className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-white/20"
+              >
+                <QrCode className="h-4 w-4 text-sky-300" />
+                Save QR Poster PNG
+              </a>
+            </div>
+          </div>
+
+          <div className="shrink-0 rounded-2xl border border-sky-400/30 bg-white/5 p-3 text-center">
+            <QrCodeBox value={apkDownloadUrl} size={148} />
+            <div className="mt-1.5 text-[10px] font-bold text-sky-300">
+              Scan to Download APK
+            </div>
+          </div>
         </div>
       </section>
     </div>

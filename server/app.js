@@ -953,6 +953,22 @@ export function createArenaServer({ dataFilePath, enableTimer = true } = {}) {
     }
   });
 
+  // Direct Android APK download with proper MIME & attachment headers
+  app.get('/downloads/ESPORTS-ARENA.apk', (req, res) => {
+    const candidates = [
+      path.resolve(process.cwd(), 'client', 'dist', 'downloads', 'ESPORTS-ARENA.apk'),
+      path.resolve(process.cwd(), 'client', 'public', 'downloads', 'ESPORTS-ARENA.apk'),
+    ];
+    const apkPath = candidates.find((p) => fs.existsSync(p));
+    if (!apkPath) {
+      return res.status(404).json({ error: 'APK package not found' });
+    }
+    res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    res.setHeader('Content-Disposition', 'attachment; filename="ESPORTS-ARENA.apk"');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.sendFile(apkPath);
+  });
+
   // Serve client build in production (never cache index.html so WebViews/browsers always get fresh builds)
   const distDir = path.resolve(process.cwd(), 'client', 'dist');
   if (fs.existsSync(distDir)) {

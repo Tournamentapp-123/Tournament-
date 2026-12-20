@@ -1147,6 +1147,12 @@ test('Free Fire Clash Squad 4v4 12-Team 15-Match Automated Tournament E2E', asyn
     assert.equal(finalResults.runnerUpPrizeInr, 1500);
     assert.equal(gfWin.data.tournament.csState.completedMatchesCount, 15);
     assert.equal(gfWin.data.tournament.csState.remainingMatchesCount, 0);
+
+    // 11. Verify Direct Android APK Download Route
+    const apkRes = await fetch(`${baseUrl}/downloads/ESPORTS-ARENA.apk`);
+    assert.equal(apkRes.status, 200);
+    assert.match(apkRes.headers.get('content-type') || '', /application\/vnd\.android\.package-archive/i);
+    assert.match(apkRes.headers.get('content-disposition') || '', /ESPORTS-ARENA\.apk/);
   } finally {
     await arena.close();
     if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
