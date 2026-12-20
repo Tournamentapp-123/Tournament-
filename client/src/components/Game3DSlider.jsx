@@ -68,15 +68,19 @@ export default function Game3DSlider({ gamesSummary = {} }) {
   }
 
   function handleTouchStart(e) {
-    setPaused(true);
     touchStartX.current = e.touches[0].clientX;
   }
 
   function handleTouchEnd(e) {
     if (touchStartX.current === null) return;
     const delta = e.changedTouches[0].clientX - touchStartX.current;
-    if (delta > 22) goPrev();
-    else if (delta < -22) goNext();
+    if (delta > 28) {
+      setPaused(true);
+      goPrev();
+    } else if (delta < -28) {
+      setPaused(true);
+      goNext();
+    }
     touchStartX.current = null;
   }
 

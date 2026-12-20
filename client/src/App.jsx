@@ -119,7 +119,7 @@ function AppShell() {
   }, []);
 
   return (
-    <div className="relative min-h-screen overflow-x-hidden text-slate-900">
+    <div className="relative min-h-screen overflow-x-clip text-slate-900">
       {/* Frozen GPU Bitmap Backdrop for 120fps Mobile Scrolling */}
       {!isLudoGameScreen && (
         <div
