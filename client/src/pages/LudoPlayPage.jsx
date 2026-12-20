@@ -350,8 +350,8 @@ export default function LudoPlayPage() {
         backgroundSize: '220px 220px, cover',
       }}
       className={`${
-        isFullscreen ? 'fixed inset-0 z-50 overflow-y-auto' : 'min-h-screen'
-      } flex flex-col justify-between px-2.5 py-2.5 text-white sm:px-5 sm:py-4`}
+        isFullscreen ? 'fixed inset-0 z-50' : 'h-[100dvh]'
+      } flex flex-col justify-between overflow-hidden px-2.5 py-2 text-white sm:px-5 sm:py-3`}
     >
       {/* Top Minimal Floating Gaming Controls Bar */}
       <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-2">
@@ -457,15 +457,15 @@ export default function LudoPlayPage() {
       )}
 
       {error && (
-        <div className="mx-auto mt-2 w-full max-w-3xl rounded-xl border border-rose-400/50 bg-rose-950/80 px-3 py-1.5 text-center text-xs font-bold text-rose-200">
+        <div className="pointer-events-none fixed left-3 right-3 top-14 z-40 mx-auto max-w-md rounded-xl border border-rose-400/60 bg-rose-950/95 px-3 py-1.5 text-center text-xs font-bold text-rose-200 shadow-lg">
           {error}
         </div>
       )}
 
-      {/* Center Stage: Extra Seats (for 3P/4P) + Classic Square Ludo Board */}
-      <div className="mx-auto my-auto flex w-full max-w-3xl flex-col items-center justify-center py-2">
+      {/* Center Stage: Extra Seats (for 3P/4P) + Fixed Classic Square Ludo Board */}
+      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center overflow-hidden py-1">
         {extraSeats.length > 0 && (
-          <div className="mb-2 flex w-full max-w-[540px] gap-2">
+          <div className="mb-1.5 flex w-full max-w-[540px] shrink-0 gap-2">
             {extraSeats.map((p) => {
               const info = seatStats(p);
               return (
@@ -491,24 +491,32 @@ export default function LudoPlayPage() {
           </div>
         )}
 
-        <LudoBoard
-          match={match}
-          currentUserId={user?.id}
-          legalMoves={match.legalMoves || []}
-          moving={moving}
-          onMoveToken={handleMoveToken}
-        />
+        <div
+          className={`w-full shrink-0 ${
+            extraSeats.length > 0
+              ? 'max-w-[min(94vw,520px,calc(100dvh-285px))]'
+              : 'max-w-[min(94vw,520px,calc(100dvh-245px))]'
+          }`}
+        >
+          <LudoBoard
+            match={match}
+            currentUserId={user?.id}
+            legalMoves={match.legalMoves || []}
+            moving={moving}
+            onMoveToken={handleMoveToken}
+          />
+        </div>
 
-        {/* Quick Move Token Chips (appear only when you have multiple legal moves) */}
-        {canMove && match.legalMoves?.length > 0 && (
-          <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
-            {match.legalMoves.map((m) => (
+        {/* Fixed-Height Slot for Quick Move Token Chips (prevents Ludo board jumping up/down!) */}
+        <div className="mt-1.5 flex h-8 w-full max-w-[540px] shrink-0 items-center justify-center gap-1.5 overflow-x-auto whitespace-nowrap px-1">
+          {canMove && match.legalMoves?.length > 0 ? (
+            match.legalMoves.map((m) => (
               <button
                 key={m.tokenIndex}
                 type="button"
                 disabled={moving}
                 onClick={() => handleMoveToken(m.tokenIndex)}
-                className="touch-manipulation rounded-full border border-amber-300 bg-amber-400 px-3 py-1 text-[11px] font-black text-slate-950 shadow transition hover:bg-amber-300 active:scale-95 disabled:opacity-50"
+                className="touch-manipulation shrink-0 rounded-full border border-amber-300 bg-amber-400 px-3 py-1 text-[11px] font-black text-slate-950 shadow transition-transform duration-100 hover:bg-amber-300 active:scale-95 disabled:opacity-50"
               >
                 Pawn #{m.tokenIndex + 1}{' '}
                 {m.isExitYard
@@ -519,14 +527,22 @@ export default function LudoPlayPage() {
                       ? 'CAPTURE!'
                       : `+${match.lastDiceValue}`}
               </button>
-            ))}
-          </div>
-        )}
+            ))
+          ) : (
+            <span className="text-[10px] font-bold tracking-wide text-cyan-200/70">
+              {rolling
+                ? 'Rolling dice...'
+                : canRoll
+                  ? 'Tap dice below to roll'
+                  : 'Classic Ludo Arena'}
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Bottom Classic Golden-Bordered [Pawn | You | DICE | Opponent | Pawn] Dock Bar */}
-      <div className="mx-auto w-full max-w-[540px] space-y-1.5">
-        <div className="flex items-center justify-between px-1">
+      <div className="mx-auto w-full max-w-[540px] shrink-0 space-y-1.5">
+        <div className="flex h-8 items-center justify-between px-1">
           <button
             type="button"
             onClick={() => {
@@ -534,12 +550,12 @@ export default function LudoPlayPage() {
               setShowLogDrawer(true);
             }}
             title="Live Move Log"
-            className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-amber-400 bg-[#0D3C6B] text-amber-300 shadow-lg hover:bg-[#15528D]"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-amber-400 bg-[#0D3C6B] text-amber-300 shadow-lg hover:bg-[#15528D]"
           >
             <ScrollText className="h-4 w-4" />
           </button>
 
-          <div className="truncate px-2 text-center text-[11px] font-extrabold text-amber-200 drop-shadow">
+          <div className="h-5 flex-1 truncate px-2 text-center text-[11px] font-extrabold leading-5 text-amber-200 drop-shadow">
             {match.status === 'finished'
               ? `${match.standings?.[0]?.displayName || 'Winner'} Wins!`
               : canRoll
