@@ -502,7 +502,7 @@ export default function TournamentHub({
                       <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-transparent to-transparent" />
                       <div className="relative z-10 flex h-full flex-col justify-between">
                         <div className="flex items-center justify-between text-[10px] font-black uppercase">
-                          <span className="rounded bg-black/55 px-2 py-0.5 backdrop-blur-sm">
+                          <span className="rounded bg-slate-950/75 px-2 py-0.5">
                             {trn.matchFormat}
                           </span>
                           <span className="rounded bg-blue-600/85 px-2 py-0.5">

@@ -69,7 +69,7 @@ function AdminRoute({ children }) {
 function getGameThemeBackdrop(pathname) {
   if (pathname.startsWith('/games/free-fire')) {
     return {
-      image: '/images/free-fire-hero.jpg',
+      image: '/images/bg-blur-free-fire.jpg',
       orb1: 'from-orange-400/55 via-rose-400/40 to-amber-300/35',
       orb2: 'from-red-400/45 via-amber-400/35 to-orange-300/30',
       veil: 'from-orange-50/70 via-slate-50/78 to-amber-50/80',
@@ -77,7 +77,7 @@ function getGameThemeBackdrop(pathname) {
   }
   if (pathname.startsWith('/games/bgmi')) {
     return {
-      image: '/images/bgmi-hero.jpg',
+      image: '/images/bg-blur-bgmi.jpg',
       orb1: 'from-amber-400/55 via-yellow-400/40 to-emerald-400/30',
       orb2: 'from-sky-400/40 via-amber-300/35 to-slate-400/30',
       veil: 'from-amber-50/70 via-slate-50/78 to-sky-50/80',
@@ -85,14 +85,14 @@ function getGameThemeBackdrop(pathname) {
   }
   if (pathname.startsWith('/games/ludo')) {
     return {
-      image: '/images/ludo-hero.jpg',
+      image: '/images/bg-blur-ludo.jpg',
       orb1: 'from-cyan-400/55 via-blue-500/40 to-indigo-400/35',
       orb2: 'from-amber-300/45 via-emerald-400/35 to-purple-400/35',
       veil: 'from-sky-50/70 via-slate-50/78 to-indigo-50/80',
     };
   }
   return {
-    image: '/images/esports-arena-logo.jpg',
+    image: '/images/bg-blur-home.jpg',
     orb1: 'from-cyan-400/50 via-blue-500/40 to-indigo-500/35',
     orb2: 'from-purple-400/45 via-fuchsia-400/30 to-amber-300/35',
     veil: 'from-[#eef5ff]/72 via-[#f5f7ff]/78 to-[#e8efff]/82',
@@ -131,7 +131,7 @@ function AppShell() {
             alt=""
             aria-hidden="true"
             decoding="async"
-            className="h-full w-full scale-105 transform-gpu object-cover object-center opacity-40 blur-md"
+            className="h-full w-full scale-105 transform-gpu object-cover object-center opacity-50"
           />
           <div className={`absolute inset-0 bg-gradient-to-b ${themeBackdrop.veil}`} />
         </div>

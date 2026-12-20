@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   PlayCircle,
@@ -82,6 +82,11 @@ export default function ArenaHomePage() {
   const [banners, setBanners] = useState([]);
   const [gamesSummary, setGamesSummary] = useState({});
   const [bannerIdx, setBannerIdx] = useState(0);
+  const [bannerDragX, setBannerDragX] = useState(0);
+  const [bannerDragging, setBannerDragging] = useState(false);
+  const bannerTouchRef = useRef(null);
+  const bannerRafRef = useRef(null);
+  const bannerDidSwipeRef = useRef(false);
   const [contestTab, setContestTab] = useState('ongoing');
   const [gameFilter, setGameFilter] = useState('all');
   const [contests, setContests] = useState({ ongoing: [], upcoming: [], result: [] });
@@ -108,12 +113,63 @@ export default function ArenaHomePage() {
   const slideList = banners.length > 0 ? banners : OFFICIAL_BANNERS;
 
   useEffect(() => {
-    if (slideList.length <= 1) return undefined;
+    if (slideList.length <= 1 || bannerDragging) return undefined;
     const timer = setInterval(() => {
       setBannerIdx((prev) => (prev + 1) % slideList.length);
     }, 4500);
     return () => clearInterval(timer);
-  }, [slideList.length]);
+  }, [slideList.length, bannerDragging]);
+
+  useEffect(() => {
+    return () => {
+      if (bannerRafRef.current) cancelAnimationFrame(bannerRafRef.current);
+    };
+  }, []);
+
+  function onBannerTouchStart(e) {
+    const t = e.touches[0];
+    bannerTouchRef.current = { x: t.clientX, y: t.clientY, lock: null };
+    bannerDidSwipeRef.current = false;
+  }
+
+  function onBannerTouchMove(e) {
+    if (!bannerTouchRef.current || slideList.length <= 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - bannerTouchRef.current.x;
+    const dy = t.clientY - bannerTouchRef.current.y;
+    if (!bannerTouchRef.current.lock) {
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      bannerTouchRef.current.lock = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
+    }
+    if (bannerTouchRef.current.lock !== 'x') return;
+    setBannerDragging(true);
+    bannerDidSwipeRef.current = true;
+    const clamped = Math.max(-180, Math.min(180, dx));
+    if (!bannerRafRef.current) {
+      bannerRafRef.current = requestAnimationFrame(() => {
+        setBannerDragX(clamped);
+        bannerRafRef.current = null;
+      });
+    }
+  }
+
+  function onBannerTouchEnd(e) {
+    if (bannerRafRef.current) {
+      cancelAnimationFrame(bannerRafRef.current);
+      bannerRafRef.current = null;
+    }
+    if (!bannerTouchRef.current) return;
+    const dx = e.changedTouches[0].clientX - bannerTouchRef.current.x;
+    const wasHoriz = bannerTouchRef.current.lock === 'x' || Math.abs(dx) > 32;
+    bannerTouchRef.current = null;
+    setBannerDragging(false);
+    setBannerDragX(0);
+    if (wasHoriz && dx > 32) {
+      setBannerIdx((prev) => (prev - 1 + slideList.length) % slideList.length);
+    } else if (wasHoriz && dx < -32) {
+      setBannerIdx((prev) => (prev + 1) % slideList.length);
+    }
+  }
 
   const activeBanner = slideList[bannerIdx % slideList.length];
   const bannerImageUrl = activeBanner.image || GAME_BANNER_IMAGES[activeBanner.gameSlug];
@@ -124,23 +180,37 @@ export default function ArenaHomePage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-4">
-      {/* Promotional Banner Slider (Uses User's Official Game Banners) */}
-      <section>
+      {/* Promotional Banner Slider (120fps Touch-Swipeable) */}
+      <section
+        onTouchStart={onBannerTouchStart}
+        onTouchMove={onBannerTouchMove}
+        onTouchEnd={onBannerTouchEnd}
+        onTouchCancel={onBannerTouchEnd}
+        className="touch-pan-y select-none"
+      >
         {activeBanner.isGraphicBanner && bannerImageUrl ? (
           <div className="relative overflow-hidden rounded-2xl border border-white/60 bg-slate-950 shadow-xl">
             <div
-              onClick={() => navigate(activeBanner.ctaRoute || '/')}
+              onClick={() => {
+                if (!bannerDidSwipeRef.current) navigate(activeBanner.ctaRoute || '/');
+              }}
+              style={{
+                transform: `translate3d(${bannerDragX}px, 0, 0)`,
+                transition: bannerDragging ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+              }}
               className="relative aspect-[2/1] w-full cursor-pointer sm:aspect-[21/9]"
             >
               <img
                 src={bannerImageUrl}
                 alt={activeBanner.title}
                 decoding="async"
-                className="h-full w-full object-cover object-center transition-all duration-500"
+                fetchPriority="high"
+                draggable={false}
+                className="h-full w-full object-cover object-center"
               />
               <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-slate-950/75 via-slate-950/20 to-transparent" />
               <div className="absolute bottom-3 right-3 z-10 sm:bottom-4 sm:right-4">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-600/95 px-4 py-1.5 text-[11px] font-black text-white shadow-lg backdrop-blur-sm transition hover:bg-blue-500 sm:text-xs">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-4 py-1.5 text-[11px] font-black text-white shadow-lg transition hover:bg-blue-500 sm:text-xs">
                   {activeBanner.ctaLabel || 'Explore'} &rarr;
                 </span>
               </div>
@@ -155,7 +225,7 @@ export default function ArenaHomePage() {
                     setBannerIdx((prev) => (prev - 1 + slideList.length) % slideList.length);
                   }}
                   aria-label="Previous Banner"
-                  className="absolute left-2 top-1/2 z-10 -translate-y-1/2 rounded-full bg-slate-950/55 p-1.5 text-white backdrop-blur-sm transition hover:bg-slate-950/80"
+                  className="absolute left-2 top-1/2 z-10 -translate-y-1/2 rounded-full bg-slate-950/75 p-1.5 text-white transition hover:bg-slate-950"
                 >
                   <ChevronLeft className="h-4 w-4 sm:h-5 sm:w-5" />
                 </button>
@@ -166,7 +236,7 @@ export default function ArenaHomePage() {
                     setBannerIdx((prev) => (prev + 1) % slideList.length);
                   }}
                   aria-label="Next Banner"
-                  className="absolute right-2 top-1/2 z-10 -translate-y-1/2 rounded-full bg-slate-950/55 p-1.5 text-white backdrop-blur-sm transition hover:bg-slate-950/80"
+                  className="absolute right-2 top-1/2 z-10 -translate-y-1/2 rounded-full bg-slate-950/75 p-1.5 text-white transition hover:bg-slate-950"
                 >
                   <ChevronRight className="h-4 w-4 sm:h-5 sm:w-5" />
                 </button>
@@ -189,7 +259,7 @@ export default function ArenaHomePage() {
             )}
             <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-slate-950/85 via-slate-950/35 to-transparent" />
             <div className="relative z-10">
-              <span className="inline-block rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-300 backdrop-blur-sm">
+              <span className="inline-block rounded-full bg-white/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-300">
                 {activeBanner.badge}
               </span>
               <h1 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">
@@ -367,7 +437,7 @@ export default function ArenaHomePage() {
                   decoding="async"
                   className="h-full w-full transform-gpu object-cover object-center transition-transform duration-150 group-hover:scale-105"
                 />
-                <span className="absolute right-1.5 top-1.5 rounded-md bg-black/55 px-1.5 py-0.5 text-[9px] font-black tracking-wider text-amber-300 backdrop-blur-sm">
+                <span className="absolute right-1.5 top-1.5 rounded-md bg-slate-950/75 px-1.5 py-0.5 text-[9px] font-black tracking-wider text-amber-300">
                   {card.tag}
                 </span>
               </div>

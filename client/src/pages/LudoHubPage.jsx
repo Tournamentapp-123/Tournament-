@@ -218,7 +218,7 @@ export default function LudoHubPage() {
                 />
                 <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/20 to-transparent" />
                 <div className="relative z-10 flex w-full items-center justify-between">
-                  <span className="rounded-lg bg-black/55 px-2 py-0.5 text-[10px] font-black backdrop-blur-sm">
+                  <span className="rounded-lg bg-slate-950/75 px-2 py-0.5 text-[10px] font-black">
                     1v1 DUEL
                   </span>
                   <Zap className="h-4 w-4 text-amber-300" />
@@ -243,7 +243,7 @@ export default function LudoHubPage() {
                 />
                 <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/20 to-transparent" />
                 <div className="relative z-10 flex w-full items-center justify-between">
-                  <span className="rounded-lg bg-black/55 px-2 py-0.5 text-[10px] font-black backdrop-blur-sm">
+                  <span className="rounded-lg bg-slate-950/75 px-2 py-0.5 text-[10px] font-black">
                     3-PLAYER
                   </span>
                   <Zap className="h-4 w-4 text-amber-300" />
@@ -268,7 +268,7 @@ export default function LudoHubPage() {
                 />
                 <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/20 to-transparent" />
                 <div className="relative z-10 flex w-full items-center justify-between">
-                  <span className="rounded-lg bg-black/55 px-2 py-0.5 text-[10px] font-black backdrop-blur-sm">
+                  <span className="rounded-lg bg-slate-950/75 px-2 py-0.5 text-[10px] font-black">
                     4-PLAYER
                   </span>
                   <Zap className="h-4 w-4 text-amber-300" />

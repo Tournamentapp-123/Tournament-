@@ -49,15 +49,26 @@ const GAMES = [
 export default function Game3DSlider({ gamesSummary = {} }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [paused, setPaused] = useState(false);
-  const touchStartX = useRef(null);
+  const [dragDeltaX, setDragDeltaX] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const touchStartRef = useRef(null);
+  const rafRef = useRef(null);
+  const latestDeltaRef = useRef(0);
+  const didSwipeRef = useRef(false);
 
   useEffect(() => {
-    if (paused) return undefined;
+    if (paused || isDragging) return undefined;
     const timer = setInterval(() => {
       setActiveIndex((prev) => (prev + 1) % GAMES.length);
     }, 4500);
     return () => clearInterval(timer);
-  }, [paused]);
+  }, [paused, isDragging]);
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
 
   function goPrev() {
     setActiveIndex((prev) => (prev - 1 + GAMES.length) % GAMES.length);
@@ -68,20 +79,56 @@ export default function Game3DSlider({ gamesSummary = {} }) {
   }
 
   function handleTouchStart(e) {
-    touchStartX.current = e.touches[0].clientX;
+    const t = e.touches[0];
+    touchStartRef.current = { x: t.clientX, y: t.clientY, lock: null };
+    latestDeltaRef.current = 0;
+    didSwipeRef.current = false;
+  }
+
+  function handleTouchMove(e) {
+    if (!touchStartRef.current) return;
+    const t = e.touches[0];
+    const dx = t.clientX - touchStartRef.current.x;
+    const dy = t.clientY - touchStartRef.current.y;
+
+    if (!touchStartRef.current.lock) {
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      touchStartRef.current.lock = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
+    }
+    if (touchStartRef.current.lock !== 'x') return;
+
+    setIsDragging(true);
+    setPaused(true);
+    didSwipeRef.current = true;
+    latestDeltaRef.current = Math.max(-240, Math.min(240, dx));
+
+    if (!rafRef.current) {
+      rafRef.current = requestAnimationFrame(() => {
+        setDragDeltaX(latestDeltaRef.current);
+        rafRef.current = null;
+      });
+    }
   }
 
   function handleTouchEnd(e) {
-    if (touchStartX.current === null) return;
-    const delta = e.changedTouches[0].clientX - touchStartX.current;
-    if (delta > 28) {
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (!touchStartRef.current) return;
+    const delta = e.changedTouches[0].clientX - touchStartRef.current.x;
+    const wasHoriz = touchStartRef.current.lock === 'x' || Math.abs(delta) > 32;
+    touchStartRef.current = null;
+    setIsDragging(false);
+    setDragDeltaX(0);
+
+    if (wasHoriz && delta > 32) {
       setPaused(true);
       goPrev();
-    } else if (delta < -28) {
+    } else if (wasHoriz && delta < -32) {
       setPaused(true);
       goNext();
     }
-    touchStartX.current = null;
   }
 
   return (
@@ -102,7 +149,7 @@ export default function Game3DSlider({ gamesSummary = {} }) {
         </div>
 
         {/* One-tap Game Selector Pills */}
-        <div className="flex gap-1.5 rounded-full border border-white/80 bg-white/70 p-1 shadow-sm backdrop-blur-md">
+        <div className="flex gap-1.5 rounded-full border border-white/80 bg-white/90 p-1 shadow-sm">
           {GAMES.map((g, idx) => (
             <button
               key={g.slug}
@@ -123,38 +170,47 @@ export default function Game3DSlider({ gamesSummary = {} }) {
       {/* 3D Coverflow Stage */}
       <div
         onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
-        className="perspective-3d-stage relative mt-4 h-[435px] w-full touch-pan-y overflow-hidden sm:h-[455px]"
+        onTouchCancel={handleTouchEnd}
+        className="perspective-3d-stage relative mt-4 h-[435px] w-full select-none touch-pan-y overflow-hidden sm:h-[455px]"
       >
         {GAMES.map((g, idx) => {
           const Icon = g.icon;
           const summary = gamesSummary[g.slug] || {};
 
-          // Circular relative offset in [-1, 0, 1] for 3 cards
+          // Circular relative offset in [-1, 0, 1] for 3 cards + smooth live drag interpolation
           let offset = idx - activeIndex;
           if (offset > 1) offset -= GAMES.length;
           if (offset < -1) offset += GAMES.length;
 
+          const dragFraction = dragDeltaX / 240;
+          const liveOffset = offset + dragFraction;
+          const absDist = Math.min(1.3, Math.abs(liveOffset));
           const isCenter = offset === 0;
-          const translateX = offset * 62;
-          const rotateY = offset * -24;
-          const scale = isCenter ? 1 : 0.82;
-          const zIndex = isCenter ? 30 : 15;
-          const opacity = isCenter ? 1 : 0.72;
+          const translateX = liveOffset * 62;
+          const rotateY = liveOffset * -24;
+          const scale = Math.max(0.78, 1 - absDist * 0.18);
+          const zIndex = absDist < 0.45 ? 30 : 15;
+          const opacity = Math.max(0.58, 1 - absDist * 0.28);
 
           return (
             <div
               key={g.slug}
               onClick={() => {
+                if (didSwipeRef.current) return;
                 if (!isCenter) setActiveIndex(idx);
               }}
               style={{
                 transform: `translate3d(-50%, -50%, 0) translateX(${translateX}%) rotateY(${rotateY}deg) scale(${scale})`,
                 zIndex,
                 opacity,
-                willChange: 'transform',
+                willChange: 'transform, opacity',
+                transition: isDragging
+                  ? 'none'
+                  : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease-out',
               }}
-              className={`liquid-glass absolute left-1/2 top-1/2 w-[78%] max-w-[340px] overflow-hidden rounded-3xl transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] sm:w-[340px] ${
+              className={`liquid-glass absolute left-1/2 top-1/2 w-[78%] max-w-[340px] overflow-hidden rounded-3xl sm:w-[340px] ${
                 isCenter ? 'cursor-default shadow-xl' : 'cursor-pointer hover:opacity-95'
               }`}
             >
@@ -164,9 +220,10 @@ export default function Game3DSlider({ gamesSummary = {} }) {
                   src={g.image}
                   alt={g.name}
                   decoding="async"
-                  className="h-full w-full object-cover object-center transition-transform duration-500"
+                  draggable={false}
+                  className="h-full w-full object-cover object-center"
                 />
-                <div className="absolute right-2.5 top-2.5 z-10 flex h-8 w-8 items-center justify-center rounded-xl border border-white/30 bg-black/45 shadow-inner backdrop-blur-md">
+                <div className="absolute right-2.5 top-2.5 z-10 flex h-8 w-8 items-center justify-center rounded-xl border border-white/30 bg-slate-950/65 shadow-inner">
                   <Icon className="h-4 w-4 text-white" />
                 </div>
               </div>
@@ -184,25 +241,25 @@ export default function Game3DSlider({ gamesSummary = {} }) {
 
               {/* Liquid Stats Grid */}
               <div className="grid grid-cols-2 gap-2 px-4 py-3 text-xs">
-                <div className="rounded-2xl border border-white/80 bg-white/65 p-2.5 backdrop-blur-sm">
+                <div className="rounded-2xl border border-white/80 bg-white/85 p-2.5">
                   <div className="text-[10px] font-semibold text-slate-500">Available</div>
                   <div className="text-base font-black text-slate-900">
                     {summary.availableTournaments ?? 0}
                   </div>
                 </div>
-                <div className="rounded-2xl border border-white/80 bg-white/65 p-2.5 backdrop-blur-sm">
+                <div className="rounded-2xl border border-white/80 bg-white/85 p-2.5">
                   <div className="text-[10px] font-semibold text-slate-500">Ongoing</div>
                   <div className="text-base font-black text-emerald-600">
                     {summary.ongoingMatches ?? 0}
                   </div>
                 </div>
-                <div className="rounded-2xl border border-white/80 bg-white/65 p-2.5 backdrop-blur-sm">
+                <div className="rounded-2xl border border-white/80 bg-white/85 p-2.5">
                   <div className="text-[10px] font-semibold text-slate-500">Upcoming</div>
                   <div className="text-base font-black text-blue-600">
                     {summary.upcomingTournaments ?? 0}
                   </div>
                 </div>
-                <div className="rounded-2xl border border-white/80 bg-white/65 p-2.5 backdrop-blur-sm">
+                <div className="rounded-2xl border border-white/80 bg-white/85 p-2.5">
                   <div className="text-[10px] font-semibold text-slate-500">Completed</div>
                   <div className="text-base font-black text-slate-700">
                     {summary.completedTournaments ?? 0}
@@ -214,7 +271,7 @@ export default function Game3DSlider({ gamesSummary = {} }) {
                 <Link
                   to={g.to}
                   onClick={(e) => {
-                    if (!isCenter) e.preventDefault();
+                    if (!isCenter || didSwipeRef.current) e.preventDefault();
                   }}
                   className="flex w-full items-center justify-center gap-1.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 py-2.5 text-xs font-black text-white shadow-lg shadow-blue-600/25 transition hover:brightness-110"
                 >
