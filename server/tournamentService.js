@@ -1,4 +1,10 @@
 import crypto from 'node:crypto';
+import {
+  createClashSquadService,
+  getApprovedTeams,
+  isClashSquadTournament,
+  sanitizeCsState,
+} from './clashSquadService.js';
 
 function id(prefix) {
   return `${prefix}_${crypto.randomBytes(6).toString('hex')}`;
@@ -57,6 +63,36 @@ export function createTournamentService(store, ludoService, broadcaster) {
       createdAt: new Date().toISOString(),
     });
     if (db.adminLogs.length > 300) db.adminLogs.length = 300;
+  }
+
+  function findDuplicateTournamentUid(db, tournamentId, candidateUids, excludeTeamId = null) {
+    const normalizedCandidates = candidateUids
+      .map((u) => String(u || '').trim().toLowerCase())
+      .filter(Boolean);
+    if (!normalizedCandidates.length) return null;
+
+    // Check internal duplicates within the submission itself
+    const seen = new Set();
+    for (const uid of normalizedCandidates) {
+      if (seen.has(uid)) return uid;
+      seen.add(uid);
+    }
+
+    const activeUids = new Set();
+    for (const reg of db.registrations || []) {
+      if (reg.tournamentId !== tournamentId || reg.status === 'cancelled') continue;
+      if (excludeTeamId && reg.teamId === excludeTeamId) continue;
+      if (reg.inGameId) activeUids.add(String(reg.inGameId).trim().toLowerCase());
+    }
+    for (const tm of db.teams || []) {
+      if (tm.tournamentId !== tournamentId || tm.approvalStatus === 'rejected') continue;
+      if (excludeTeamId && tm.id === excludeTeamId) continue;
+      for (const mem of tm.members || []) {
+        if (mem?.inGameId) activeUids.add(String(mem.inGameId).trim().toLowerCase());
+      }
+    }
+
+    return normalizedCandidates.find((uid) => activeUids.has(uid)) || null;
   }
 
   function getUserPublic(userId) {
@@ -274,9 +310,12 @@ export function createTournamentService(store, ludoService, broadcaster) {
       whatsappGroupUrl:
         trn.whatsappGroupUrl || db.siteSettings?.defaultWhatsappGroupUrl || '',
       knockoutTopCount: Number(trn.knockoutTopCount || 6),
+      totalLeagueMatches: Number(trn.totalLeagueMatches || 12),
+      tieBreakRule: trn.tieBreakRule || trn.csState?.tieBreakRule || 'head_to_head',
       fixtures: trn.fixtures || [],
       matchEntries: trn.matchEntries || [],
       standings: computeTournamentStandings(trn, db),
+      csState: sanitizeCsState(trn, db, viewerUser),
       paymentUpiId: trn.paymentUpiId || db.paymentSettings?.upiId || '',
       paymentQrUrl: trn.paymentQrUrl || db.paymentSettings?.customQrUrl || '',
       paymentMerchantName: db.paymentSettings?.merchantName || 'ESPORTS ARENA',
@@ -300,6 +339,9 @@ export function createTournamentService(store, ludoService, broadcaster) {
         const capReg = regs.find((r) => r.userId === tm.captainId || r.teamId === tm.id);
         return {
           ...tm,
+          logoUrl: tm.logoUrl || '',
+          captainContact: isAdmin || viewerUser?.id === tm.captainId ? tm.captainContact || '' : '',
+          approvalStatus: tm.approvalStatus || (capReg?.status === 'pending_payment' ? 'pending_payment' : 'approved'),
           slotNumber: tm.slotNumber || idx + 1,
           paymentStatus: capReg?.status || 'registered',
           members: db.teams ? tm.members || [] : [],
@@ -362,6 +404,8 @@ export function createTournamentService(store, ludoService, broadcaster) {
       roadmapUrl = '',
       whatsappGroupUrl = '',
       knockoutTopCount = 6,
+      totalLeagueMatches = 12,
+      tieBreakRule = 'head_to_head',
     } = payload || {};
 
     if (!['free-fire', 'bgmi', 'ludo'].includes(gameSlug)) {
@@ -424,12 +468,31 @@ export function createTournamentService(store, ludoService, broadcaster) {
         .trim()
         .slice(0, 300),
       knockoutTopCount: Math.max(2, Number(knockoutTopCount || 6)),
+      totalLeagueMatches: Math.max(2, Number(totalLeagueMatches || 12)),
+      tieBreakRule: String(tieBreakRule || 'head_to_head'),
       fixtures: [],
       matchEntries: [],
+      csState:
+        gameSlug === 'free-fire' && (/clash\s*squad/i.test(matchFormat) || stageFormat === 'cs_4v4_12team')
+          ? {
+              matches: [],
+              qualifiedTeamIds: [],
+              leagueFrozen: false,
+              tieBreakRule: String(tieBreakRule || 'head_to_head'),
+              finalResults: null,
+            }
+          : null,
       status,
       createdBy: adminUser.id,
       createdAt: now,
     };
+
+    if (trn.csState) {
+      trn.teamLimit = trn.teamLimit || 12;
+      trn.playersPerTeam = trn.playersPerTeam || 4;
+      trn.maxParticipants = Math.max(trn.maxParticipants, trn.teamLimit * trn.playersPerTeam);
+      if (!trn.stageFormat) trn.stageFormat = 'cs_4v4_12team';
+    }
 
     db.arenaTournaments.unshift(trn);
     logAdmin(adminUser.id, 'CREATE_TOURNAMENT', 'tournament', trn.id, {
@@ -477,6 +540,30 @@ export function createTournamentService(store, ludoService, broadcaster) {
       trn.whatsappGroupUrl = String(updates.whatsappGroupUrl).trim().slice(0, 300);
     if (updates.knockoutTopCount !== undefined)
       trn.knockoutTopCount = Math.max(2, Number(updates.knockoutTopCount || 6));
+    if (updates.entryFeeInr !== undefined)
+      trn.entryFeeInr = Math.max(0, Number(updates.entryFeeInr || 0));
+    if (updates.firstPrizeInr !== undefined)
+      trn.firstPrizeInr = Math.max(0, Number(updates.firstPrizeInr || 0));
+    if (updates.secondPrizeInr !== undefined)
+      trn.secondPrizeInr = Math.max(0, Number(updates.secondPrizeInr || 0));
+    if (updates.teamLimit !== undefined)
+      trn.teamLimit = Math.max(0, Number(updates.teamLimit || 0));
+    if (updates.playersPerTeam !== undefined)
+      trn.playersPerTeam = Math.max(0, Number(updates.playersPerTeam || 0));
+    if (updates.totalLeagueMatches !== undefined)
+      trn.totalLeagueMatches = Math.max(2, Number(updates.totalLeagueMatches || 12));
+    if (updates.tieBreakRule !== undefined) {
+      trn.tieBreakRule = String(updates.tieBreakRule || 'head_to_head');
+      if (trn.csState) trn.csState.tieBreakRule = trn.tieBreakRule;
+    }
+    if (updates.stageFormat !== undefined)
+      trn.stageFormat = String(updates.stageFormat || '').trim().slice(0, 64);
+    if (updates.paymentUpiId !== undefined)
+      trn.paymentUpiId = String(updates.paymentUpiId || '').trim().slice(0, 120);
+    if (updates.posterUrl !== undefined)
+      trn.posterUrl = String(updates.posterUrl || '').trim().slice(0, 500);
+    if (updates.roadmapUrl !== undefined)
+      trn.roadmapUrl = String(updates.roadmapUrl || '').trim().slice(0, 500);
 
     logAdmin(adminUser.id, 'UPDATE_TOURNAMENT', 'tournament', trn.id, updates);
     store.save();
@@ -505,13 +592,34 @@ export function createTournamentService(store, ludoService, broadcaster) {
       throw new Error('Tournament participant limit has been reached');
     }
 
-    const { inGameName, inGameId, teamName, joinInviteCode, members = [], paymentRef = '' } =
-      payload || {};
+    const {
+      inGameName,
+      inGameId,
+      teamName,
+      teamLogo = '',
+      captainContact = '',
+      joinInviteCode,
+      members = [],
+      paymentRef = '',
+    } = payload || {};
     if (!inGameName || String(inGameName).trim().length < 2) {
       throw new Error('In-game name (IGN) is required');
     }
     if (!inGameId || String(inGameId).trim().length < 3) {
       throw new Error('In-game ID is required');
+    }
+
+    const isClashSquad = isClashSquadTournament(trn);
+    const effectiveTeamLimit = Number(trn.teamLimit || (isClashSquad ? 12 : 0));
+
+    // Prevent duplicate Free Fire / in-game UID within the same tournament
+    const candidateUids = [
+      String(inGameId).trim(),
+      ...(Array.isArray(members) ? members.map((m) => m?.inGameId) : []),
+    ];
+    const dupUid = findDuplicateTournamentUid(db, tournamentId, candidateUids);
+    if (dupUid) {
+      throw new Error(`Duplicate player UID (${dupUid}) is already registered in this tournament`);
     }
 
     const entryFee = Number(trn.entryFeeInr || 0);
@@ -520,14 +628,22 @@ export function createTournamentService(store, ludoService, broadcaster) {
       throw new Error(`Payment Transaction / UTR ID required for ₹${entryFee} entry fee`);
     }
 
-    if (Number(trn.teamLimit || 0) > 0 && !joinInviteCode) {
-      const currentTeamCount = db.teams.filter((tm) => tm.tournamentId === tournamentId).length;
-      if (currentTeamCount >= Number(trn.teamLimit)) {
-        throw new Error(`All ${trn.teamLimit} team slots are currently filled`);
+    if (effectiveTeamLimit > 0 && !joinInviteCode) {
+      const approvedCount = getApprovedTeams(db, tournamentId).length;
+      if (approvedCount >= effectiveTeamLimit) {
+        throw new Error(`All ${effectiveTeamLimit} approved team slots are already filled`);
+      }
+      const activeTeamsCount = db.teams.filter(
+        (tm) => tm.tournamentId === tournamentId && tm.approvalStatus !== 'rejected'
+      ).length;
+      if (!isClashSquad && activeTeamsCount >= effectiveTeamLimit) {
+        throw new Error(`All ${effectiveTeamLimit} team slots are currently filled`);
       }
     }
 
     const isTeamFormat = /duo|squad|tdm/i.test(trn.matchFormat);
+    const requiresPaymentApproval = entryFee > 0;
+    const requiresTeamApproval = requiresPaymentApproval || (isClashSquad && trn.requireTeamApproval !== false);
     let teamId = null;
 
     if (isTeamFormat) {
@@ -535,7 +651,8 @@ export function createTournamentService(store, ludoService, broadcaster) {
         const team = db.teams.find(
           (tm) =>
             tm.tournamentId === tournamentId &&
-            tm.inviteCode === String(joinInviteCode).trim().toUpperCase()
+            tm.inviteCode === String(joinInviteCode).trim().toUpperCase() &&
+            tm.approvalStatus !== 'rejected'
         );
         if (!team) throw new Error('Invalid team invite code for this tournament');
         const maxTeamSize = /duo/i.test(trn.matchFormat) ? 2 : 4;
@@ -556,6 +673,7 @@ export function createTournamentService(store, ludoService, broadcaster) {
           db.teams.some(
             (tm) =>
               tm.tournamentId === tournamentId &&
+              tm.approvalStatus !== 'rejected' &&
               tm.teamName.toLowerCase() === cleanTeam.toLowerCase()
           )
         ) {
@@ -573,6 +691,10 @@ export function createTournamentService(store, ludoService, broadcaster) {
             role: 'member',
           }));
 
+        if (isClashSquad && sanitizedExtraMembers.length > 3) {
+          throw new Error('Maximum 4 players allowed per Clash Squad team');
+        }
+
         const existingTournamentTeams = db.teams.filter((tm) => tm.tournamentId === tournamentId);
         const maxExistingSlot = existingTournamentTeams.reduce(
           (max, tm) => Math.max(max, Number(tm.slotNumber || 0)),
@@ -583,6 +705,13 @@ export function createTournamentService(store, ludoService, broadcaster) {
           tournamentId,
           gameSlug: trn.gameSlug,
           teamName: cleanTeam,
+          logoUrl: String(teamLogo || '').trim().slice(0, 500),
+          captainContact: String(captainContact || '').trim().slice(0, 100),
+          approvalStatus: requiresPaymentApproval
+            ? 'pending_payment'
+            : requiresTeamApproval
+              ? 'pending'
+              : 'approved',
           slotNumber: Math.max(existingTournamentTeams.length, maxExistingSlot) + 1,
           captainId: user.id,
           inviteCode: inviteCode(),
@@ -600,10 +729,11 @@ export function createTournamentService(store, ludoService, broadcaster) {
         };
         db.teams.push(team);
         teamId = team.id;
+      } else if (isClashSquad) {
+        throw new Error('Team Name is required for Clash Squad 4v4 registration');
       }
     }
 
-    const requiresApproval = entryFee > 0;
     const registration = {
       id: id('reg'),
       tournamentId,
@@ -613,8 +743,8 @@ export function createTournamentService(store, ludoService, broadcaster) {
       slotNumber: activeRegs.length + 1,
       inGameName: String(inGameName).trim(),
       inGameId: String(inGameId).trim(),
-      status: requiresApproval ? 'pending_payment' : 'registered',
-      paymentStatus: requiresApproval ? 'pending_approval' : 'free',
+      status: requiresPaymentApproval ? 'pending_payment' : requiresTeamApproval ? 'pending_approval' : 'registered',
+      paymentStatus: requiresPaymentApproval ? 'pending_approval' : requiresTeamApproval ? 'pending_team_approval' : 'free',
       paymentAmountInr: entryFee,
       paymentRef: cleanPayRef,
       registeredAt: new Date().toISOString(),
@@ -625,10 +755,16 @@ export function createTournamentService(store, ludoService, broadcaster) {
       id: id('ntf'),
       userId: user.id,
       gameSlug: trn.gameSlug,
-      title: requiresApproval ? `Payment Submitted: ${trn.name}` : `Registered: ${trn.name}`,
-      message: requiresApproval
+      title: requiresPaymentApproval
+        ? `Payment Submitted: ${trn.name}`
+        : requiresTeamApproval
+          ? `Team Submitted: ${trn.name}`
+          : `Registered: ${trn.name}`,
+      message: requiresPaymentApproval
         ? `Entry payment ₹${entryFee} (Ref: ${cleanPayRef}) received. Waiting for Admin payment approval.`
-        : `Your registration (${trn.matchFormat}) is confirmed. Room credentials will unlock at release time.`,
+        : requiresTeamApproval
+          ? `Your 4v4 team registration has been submitted and is awaiting Admin approval.`
+          : `Your registration (${trn.matchFormat}) is confirmed. Room credentials will unlock at release time.`,
       isRead: false,
       createdAt: new Date().toISOString(),
     });
@@ -648,6 +784,10 @@ export function createTournamentService(store, ludoService, broadcaster) {
       throw new Error('Only team captain or admin can manage team members');
     }
     if (!inGameName || !inGameId) throw new Error('Member IGN and In-Game ID required');
+    const dupUid = findDuplicateTournamentUid(db, team.tournamentId, [String(inGameId).trim()]);
+    if (dupUid) {
+      throw new Error(`Player UID (${dupUid}) is already registered in this tournament`);
+    }
     const trn = db.arenaTournaments.find((t) => t.id === team.tournamentId);
     const maxTeamSize = trn && /duo/i.test(trn.matchFormat) ? 2 : 4;
     if (team.members.length >= maxTeamSize) {
@@ -1175,17 +1315,35 @@ export function createTournamentService(store, ludoService, broadcaster) {
     const now = new Date().toISOString();
 
     if (approve) {
+      if (trn && reg.teamId) {
+        const team = db.teams.find((t) => t.id === reg.teamId);
+        if (team) {
+          const limit = Number(trn.teamLimit || (isClashSquadTournament(trn) ? 12 : 0));
+          const alreadyApproved = getApprovedTeams(db, trn.id).filter((t) => t.id !== team.id).length;
+          if (limit > 0 && alreadyApproved >= limit) {
+            throw new Error(`Maximum ${limit} approved teams reached`);
+          }
+          team.approvalStatus = 'approved';
+          team.approvedAt = now;
+        }
+      }
       reg.paymentStatus = 'approved';
       reg.status = 'registered';
       reg.approvedAt = now;
       reg.approvedBy = adminUser.id;
       reg.adminNote = String(note || '').trim();
+      if (trn) {
+        const limit = Number(trn.teamLimit || (isClashSquadTournament(trn) ? 12 : 0));
+        if (limit > 0 && getApprovedTeams(db, trn.id).length >= limit) {
+          trn.status = 'registration_closed';
+        }
+      }
       db.notifications.unshift({
         id: id('ntf'),
         userId: reg.userId,
         gameSlug: reg.gameSlug,
         title: `Registration Successfully Confirmed!`,
-        message: `Your ₹${reg.paymentAmountInr || trn?.entryFeeInr || 0} payment (UTR: ${reg.paymentRef || 'Verified'}) for ${trn?.name || 'Tournament'} has been approved by Admin. Registration Successfully!`,
+        message: `Your registration${reg.paymentAmountInr || trn?.entryFeeInr ? ` (₹${reg.paymentAmountInr || trn?.entryFeeInr}, UTR: ${reg.paymentRef || 'Verified'})` : ''} for ${trn?.name || 'Tournament'} has been approved by Admin. Registration Successfully!`,
         isRead: false,
         createdAt: now,
       });
@@ -1960,6 +2118,8 @@ export function createTournamentService(store, ludoService, broadcaster) {
     return enrichTournament(trn, adminUser);
   }
 
+  const clashSquad = createClashSquadService(store, broadcaster, logAdmin, enrichTournament);
+
   return {
     getGameStatsSummary,
     listTournaments,
@@ -2001,5 +2161,6 @@ export function createTournamentService(store, ludoService, broadcaster) {
     deleteAnnouncement,
     sendNotification,
     grantVirtualPoints,
+    clashSquad,
   };
 }

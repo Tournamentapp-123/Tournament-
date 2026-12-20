@@ -785,6 +785,69 @@ export function createArenaServer({ dataFilePath, enableTimer = true } = {}) {
     }
   );
 
+  // --- FREE FIRE CLASH SQUAD 4V4 AUTOMATED TOURNAMENT ROUTES ---
+  const csRoute = (path, handler) => {
+    app.post(path, requireAuth, requireAdmin, (req, res) => {
+      try {
+        const tournament = handler(req);
+        res.json({ tournament });
+      } catch (err) {
+        res.status(400).json({ error: err.message });
+      }
+    });
+  };
+
+  csRoute('/api/admin/tournaments/:id/teams/:teamId/approve', (req) =>
+    tournamentService.clashSquad.approveOrRejectTeam(
+      req.user,
+      req.params.id,
+      req.params.teamId,
+      req.body || {}
+    )
+  );
+  csRoute('/api/admin/tournaments/:id/cs/generate-round-1', (req) =>
+    tournamentService.clashSquad.generateLeagueRound1(req.user, req.params.id)
+  );
+  csRoute('/api/admin/tournaments/:id/cs/generate-round-2', (req) =>
+    tournamentService.clashSquad.generateLeagueRound2(req.user, req.params.id)
+  );
+  csRoute('/api/admin/tournaments/:id/cs/matches/:matchId/room', (req) =>
+    tournamentService.clashSquad.createOrUpdateMatchRoom(
+      req.user,
+      req.params.id,
+      req.params.matchId,
+      req.body || {}
+    )
+  );
+  csRoute('/api/admin/tournaments/:id/cs/matches/:matchId/release', (req) =>
+    tournamentService.clashSquad.toggleMatchRoomRelease(
+      req.user,
+      req.params.id,
+      req.params.matchId,
+      req.body?.releaseFlag ?? true
+    )
+  );
+  csRoute('/api/admin/tournaments/:id/cs/matches/:matchId/winner', (req) =>
+    tournamentService.clashSquad.setMatchWinner(
+      req.user,
+      req.params.id,
+      req.params.matchId,
+      req.body || {}
+    )
+  );
+  csRoute('/api/admin/tournaments/:id/cs/qualify-top-4', (req) =>
+    tournamentService.clashSquad.qualifyTop4Teams(req.user, req.params.id)
+  );
+  csRoute('/api/admin/tournaments/:id/cs/reopen-standings', (req) =>
+    tournamentService.clashSquad.reopenLeagueStandings(req.user, req.params.id, req.body || {})
+  );
+  csRoute('/api/admin/tournaments/:id/cs/generate-qualifiers', (req) =>
+    tournamentService.clashSquad.generateQualifiers(req.user, req.params.id)
+  );
+  csRoute('/api/admin/tournaments/:id/cs/generate-grand-final', (req) =>
+    tournamentService.clashSquad.generateGrandFinal(req.user, req.params.id)
+  );
+
   app.delete('/api/admin/tournaments/:id', requireAuth, requireAdmin, (req, res) => {
     try {
       res.json(tournamentService.deleteTournament(req.user, req.params.id));

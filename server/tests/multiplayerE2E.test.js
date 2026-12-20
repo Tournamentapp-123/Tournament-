@@ -823,3 +823,332 @@ test('Two separate player accounts: rooms, live WS gameplay, reconnection, match
     if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
   }
 });
+
+test('Free Fire Clash Squad 4v4 12-Team 15-Match Automated Tournament E2E', async () => {
+  const tmpFile = path.join(os.tmpdir(), `arena-cs-e2e-${Date.now()}.json`);
+  const arena = createArenaServer({ dataFilePath: tmpFile, enableTimer: false });
+
+  await new Promise((resolve) => arena.server.listen(0, '127.0.0.1', resolve));
+  const { port } = arena.server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1. Login default Admin & register 12 team captains
+    const adminLogin = await api(baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { username: 'arena_admin', password: 'ArenaAdmin123!' },
+    });
+    assert.equal(adminLogin.status, 200);
+    const adminToken = adminLogin.data.token;
+
+    const captains = [];
+    for (let i = 1; i <= 12; i += 1) {
+      const reg = await api(baseUrl, '/api/auth/register', {
+        method: 'POST',
+        body: {
+          username: `cs_cap_${i}`,
+          password: 'Password@123',
+          displayName: `Captain ${i}`,
+        },
+      });
+      assert.equal(reg.status, 201);
+      captains.push({ index: i, token: reg.data.token, user: reg.data.user });
+    }
+
+    // 2. Create Clash Squad 4v4 12-Team Paid Cup (Entry ₹400, 1st ₹2500, 2nd ₹1500)
+    const createRes = await api(baseUrl, '/api/admin/tournaments', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        gameSlug: 'free-fire',
+        name: 'ESPORTS ARENA CS 4v4 Cup',
+        matchFormat: 'Clash Squad',
+        maxParticipants: 48,
+        teamLimit: 12,
+        playersPerTeam: 4,
+        entryFeeInr: 400,
+        firstPrizeInr: 2500,
+        secondPrizeInr: 1500,
+      },
+    });
+    assert.equal(createRes.status, 201);
+    const trnId = createRes.data.tournament.id;
+    assert.equal(createRes.data.tournament.csState.isClashSquad, true);
+
+    // Non-admin stage controls blocked with 403
+    const unauthR1 = await api(baseUrl, `/api/admin/tournaments/${trnId}/cs/generate-round-1`, {
+      method: 'POST',
+      token: captains[0].token,
+    });
+    assert.equal(unauthR1.status, 403);
+
+    // 3. Register 12 Teams (4 players per team = 48 players)
+    const teamIds = [];
+    for (const cap of captains) {
+      const i = cap.index;
+      const regTeam = await api(baseUrl, `/api/tournaments/${trnId}/register`, {
+        method: 'POST',
+        token: cap.token,
+        body: {
+          teamName: `Squad ${i}`,
+          captainContact: `98000000${String(i).padStart(2, '0')}`,
+          inGameName: `CapIGN_${i}`,
+          inGameId: `UID_${i}_1`,
+          paymentRef: `UTRCS44000${i}`,
+          members: [
+            { inGameName: `P${i}_2`, inGameId: `UID_${i}_2` },
+            { inGameName: `P${i}_3`, inGameId: `UID_${i}_3` },
+            { inGameName: `P${i}_4`, inGameId: `UID_${i}_4` },
+          ],
+        },
+      });
+      assert.equal(regTeam.status, 201);
+      teamIds.push(regTeam.data.registration.teamId);
+    }
+
+    // Duplicate Free Fire UID blocked even with fresh user account
+    const extraUser = await api(baseUrl, '/api/auth/register', {
+      method: 'POST',
+      body: { username: 'cs_dup_uid', password: 'Password@123', displayName: 'Dup User' },
+    });
+    const dupUidReg = await api(baseUrl, `/api/tournaments/${trnId}/register`, {
+      method: 'POST',
+      token: extraUser.data.token,
+      body: {
+        teamName: 'Copycats',
+        inGameName: 'FakeCap',
+        inGameId: 'UID_1_2', // Duplicate UID from Squad 1
+        paymentRef: 'UTRDUP12345',
+      },
+    });
+    assert.equal(dupUidReg.status, 400);
+    assert.match(dupUidReg.data.error, /Duplicate player UID/i);
+
+    // Cannot generate Round 1 before all 12 teams are approved
+    const earlyR1 = await api(baseUrl, `/api/admin/tournaments/${trnId}/cs/generate-round-1`, {
+      method: 'POST',
+      token: adminToken,
+    });
+    assert.equal(earlyR1.status, 400);
+
+    // 4. Approve all 12 teams -> auto-closes registration at 12 approved
+    let latestTrn = null;
+    for (const tmId of teamIds) {
+      const appRes = await api(baseUrl, `/api/admin/tournaments/${trnId}/teams/${tmId}/approve`, {
+        method: 'POST',
+        token: adminToken,
+        body: { approve: true },
+      });
+      assert.equal(appRes.status, 200);
+      latestTrn = appRes.data.tournament;
+    }
+    assert.equal(latestTrn.status, 'registration_closed');
+    assert.equal(latestTrn.csState.approvedTeamsCount, 12);
+
+    // 5. Generate League Round 1 (6 Matches)
+    const r1Res = await api(baseUrl, `/api/admin/tournaments/${trnId}/cs/generate-round-1`, {
+      method: 'POST',
+      token: adminToken,
+    });
+    assert.equal(r1Res.status, 200);
+    const r1Matches = r1Res.data.tournament.csState.matches;
+    assert.equal(r1Matches.length, 6);
+    assert.equal(r1Matches[0].teamA.teamName, 'Squad 1');
+    assert.equal(r1Matches[0].teamB.teamName, 'Squad 2');
+
+    // Prevent duplicate Round 1 generation
+    const dupR1 = await api(baseUrl, `/api/admin/tournaments/${trnId}/cs/generate-round-1`, {
+      method: 'POST',
+      token: adminToken,
+    });
+    assert.equal(dupR1.status, 400);
+
+    // 6. Test Private 4v4 Room Credentials Privacy (Match #1: Squad 1 vs Squad 2)
+    const m1 = r1Matches[0];
+    const roomSet = await api(
+      baseUrl,
+      `/api/admin/tournaments/${trnId}/cs/matches/${m1.id}/room`,
+      {
+        method: 'POST',
+        token: adminToken,
+        body: {
+          roomCodeId: 'CS4V4ROOM1',
+          roomPassword: 'SECRET44',
+          instructions: 'Join 5 mins early',
+          releaseNow: true,
+        },
+      }
+    );
+    assert.equal(roomSet.status, 200);
+
+    // Squad 1 & Squad 2 Captains CAN see Match #1 Room ID & Password
+    const cap1View = await api(baseUrl, `/api/tournaments/${trnId}`, { token: captains[0].token });
+    const cap2View = await api(baseUrl, `/api/tournaments/${trnId}`, { token: captains[1].token });
+    assert.equal(cap1View.data.tournament.csState.matches[0].room.credentialsVisible, true);
+    assert.equal(cap1View.data.tournament.csState.matches[0].room.roomCodeId, 'CS4V4ROOM1');
+    assert.equal(cap1View.data.tournament.csState.matches[0].room.roomPassword, 'SECRET44');
+    assert.equal(cap2View.data.tournament.csState.matches[0].room.roomPassword, 'SECRET44');
+
+    // Squad 3 Captain & Public anonymous request MUST NOT see Match #1 Room Password
+    const cap3View = await api(baseUrl, `/api/tournaments/${trnId}`, { token: captains[2].token });
+    const publicView = await api(baseUrl, `/api/tournaments/${trnId}`);
+    assert.equal(cap3View.data.tournament.csState.matches[0].room.credentialsVisible, false);
+    assert.equal(cap3View.data.tournament.csState.matches[0].room.roomCodeId, null);
+    assert.equal(cap3View.data.tournament.csState.matches[0].room.roomPassword, null);
+    assert.equal(publicView.data.tournament.csState.matches[0].room.roomPassword, null);
+
+    // Cannot generate Round 2 before Round 1 completes
+    const earlyR2 = await api(baseUrl, `/api/admin/tournaments/${trnId}/cs/generate-round-2`, {
+      method: 'POST',
+      token: adminToken,
+    });
+    assert.equal(earlyR2.status, 400);
+
+    // Complete all 6 Round 1 matches (pick Team A as winner for each: Squads 1, 3, 5, 7, 9, 11)
+    for (const fx of r1Matches) {
+      const winRes = await api(
+        baseUrl,
+        `/api/admin/tournaments/${trnId}/cs/matches/${fx.id}/winner`,
+        {
+          method: 'POST',
+          token: adminToken,
+          body: { winnerTeamId: fx.teamA.teamId },
+        }
+      );
+      assert.equal(winRes.status, 200);
+    }
+
+    // 7. Generate League Round 2 (6 unique non-repeating matches)
+    const r2Res = await api(baseUrl, `/api/admin/tournaments/${trnId}/cs/generate-round-2`, {
+      method: 'POST',
+      token: adminToken,
+    });
+    assert.equal(r2Res.status, 200);
+    const allLeagueMatches = r2Res.data.tournament.csState.matches;
+    assert.equal(allLeagueMatches.length, 12);
+    const r2Matches = allLeagueMatches.filter((m) => m.stage === 'round_2');
+    assert.equal(r2Matches.length, 6);
+
+    // Verify no pairing repeated from Round 1
+    const pairKey = (a, b) => [a, b].sort().join('__');
+    const r1PairSet = new Set(r1Matches.map((m) => pairKey(m.teamA.teamId, m.teamB.teamId)));
+    const r2TeamsSeen = new Set();
+    for (const m of r2Matches) {
+      assert.equal(r1PairSet.has(pairKey(m.teamA.teamId, m.teamB.teamId)), false);
+      assert.equal(r2TeamsSeen.has(m.teamA.teamId), false);
+      assert.equal(r2TeamsSeen.has(m.teamB.teamId), false);
+      r2TeamsSeen.add(m.teamA.teamId);
+      r2TeamsSeen.add(m.teamB.teamId);
+    }
+    assert.equal(r2TeamsSeen.size, 12);
+
+    // Complete all 6 Round 2 matches + verify audited result correction works cleanly
+    for (const fx of r2Matches) {
+      const winRes = await api(
+        baseUrl,
+        `/api/admin/tournaments/${trnId}/cs/matches/${fx.id}/winner`,
+        {
+          method: 'POST',
+          token: adminToken,
+          body: { winnerTeamId: fx.teamA.teamId },
+        }
+      );
+      assert.equal(winRes.status, 200);
+    }
+    // Correct Match #7 winner briefly and check recalculation
+    const corrRes = await api(
+      baseUrl,
+      `/api/admin/tournaments/${trnId}/cs/matches/${r2Matches[0].id}/winner`,
+      {
+        method: 'POST',
+        token: adminToken,
+        body: { winnerTeamId: r2Matches[0].teamB.teamId, reason: 'Screenshot correction check' },
+      }
+    );
+    assert.equal(corrRes.status, 200);
+    const leagueStandings = corrRes.data.tournament.csState.standings;
+    assert.equal(leagueStandings.length, 12);
+    for (const row of leagueStandings) {
+      assert.equal(row.played, 2);
+      assert.ok(row.points <= 200);
+    }
+
+    // 8. Qualify Top 4 Teams & freeze standings
+    const top4Res = await api(baseUrl, `/api/admin/tournaments/${trnId}/cs/qualify-top-4`, {
+      method: 'POST',
+      token: adminToken,
+    });
+    assert.equal(top4Res.status, 200);
+    assert.equal(top4Res.data.tournament.csState.leagueFrozen, true);
+    const qTeams = top4Res.data.tournament.csState.qualifiedTeams;
+    assert.equal(qTeams.length, 4);
+
+    // 9. Generate Qualifiers (#13 Rank 1 vs #4, #14 Rank 2 vs #3)
+    const qualGen = await api(baseUrl, `/api/admin/tournaments/${trnId}/cs/generate-qualifiers`, {
+      method: 'POST',
+      token: adminToken,
+    });
+    assert.equal(qualGen.status, 200);
+    const q1 = qualGen.data.tournament.csState.matches.find((m) => m.stage === 'qualifier_1');
+    const q2 = qualGen.data.tournament.csState.matches.find((m) => m.stage === 'qualifier_2');
+    assert.equal(q1.matchNumber, 13);
+    assert.equal(q1.teamA.teamId, qTeams[0].teamId);
+    assert.equal(q1.teamB.teamId, qTeams[3].teamId);
+    assert.equal(q2.matchNumber, 14);
+    assert.equal(q2.teamA.teamId, qTeams[1].teamId);
+    assert.equal(q2.teamB.teamId, qTeams[2].teamId);
+
+    // Complete Qualifiers & verify league standings remain completely unaffected by knockout results
+    await api(baseUrl, `/api/admin/tournaments/${trnId}/cs/matches/${q1.id}/winner`, {
+      method: 'POST',
+      token: adminToken,
+      body: { winnerTeamId: q1.teamA.teamId },
+    });
+    const q2WinRes = await api(
+      baseUrl,
+      `/api/admin/tournaments/${trnId}/cs/matches/${q2.id}/winner`,
+      {
+        method: 'POST',
+        token: adminToken,
+        body: { winnerTeamId: q2.teamB.teamId },
+      }
+    );
+    assert.equal(q2WinRes.status, 200);
+    for (const sRow of q2WinRes.data.tournament.csState.standings) {
+      assert.equal(sRow.played, 2);
+      assert.ok(sRow.points <= 200);
+    }
+
+    // 10. Generate Grand Final (Match #15) & Confirm Champion (₹2500) + Runner-Up (₹1500)
+    const gfGen = await api(baseUrl, `/api/admin/tournaments/${trnId}/cs/generate-grand-final`, {
+      method: 'POST',
+      token: adminToken,
+    });
+    assert.equal(gfGen.status, 200);
+    const gf = gfGen.data.tournament.csState.matches.find((m) => m.stage === 'grand_final');
+    assert.equal(gf.matchNumber, 15);
+    assert.equal(gf.teamA.teamId, q1.teamA.teamId);
+    assert.equal(gf.teamB.teamId, q2.teamB.teamId);
+
+    const gfWin = await api(
+      baseUrl,
+      `/api/admin/tournaments/${trnId}/cs/matches/${gf.id}/winner`,
+      {
+        method: 'POST',
+        token: adminToken,
+        body: { winnerTeamId: gf.teamA.teamId },
+      }
+    );
+    assert.equal(gfWin.status, 200);
+    const finalResults = gfWin.data.tournament.csState.finalResults;
+    assert.equal(finalResults.championTeamId, gf.teamA.teamId);
+    assert.equal(finalResults.runnerUpTeamId, gf.teamB.teamId);
+    assert.equal(finalResults.championPrizeInr, 2500);
+    assert.equal(finalResults.runnerUpPrizeInr, 1500);
+    assert.equal(gfWin.data.tournament.csState.completedMatchesCount, 15);
+    assert.equal(gfWin.data.tournament.csState.remainingMatchesCount, 0);
+  } finally {
+    await arena.close();
+    if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+  }
+});

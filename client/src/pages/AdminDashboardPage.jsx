@@ -31,6 +31,7 @@ import {
 import { apiRequest } from '../lib/api.js';
 import { GAME_FORMATS } from '../lib/formats.js';
 import TeamRosterBanner from '../components/TeamRosterBanner.jsx';
+import FreeFireClashSquadPanel from '../components/FreeFireClashSquadPanel.jsx';
 
 const SIDEBAR_ITEMS = [
   { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -120,6 +121,7 @@ export default function AdminDashboardPage() {
   const [roomPlayerSearch, setRoomPlayerSearch] = useState('');
   const [editingRoomId, setEditingRoomId] = useState(null);
   const [editRoomUserIds, setEditRoomUserIds] = useState([]);
+  const [editingTrn, setEditingTrn] = useState(null);
 
   // CMS / Points forms
   const [bnrTitle, setBnrTitle] = useState('');
@@ -222,6 +224,55 @@ export default function AdminDashboardPage() {
     setTrnDesc(
       '12 Teams Only (4 Players/Team = 48 Players). Stage 1: 3 Full-Map League Matches (Bermuda, Purgatory, Kalahari) -> Point Table Top 6 advance to Knockout Grand Finals! Entry ₹400/Team • 1st ₹2,500 • 2nd ₹1,500.'
     );
+  }
+
+  function applyClashSquad4v4Preset(feeInr = 400) {
+    setTrnGame('free-fire');
+    setTrnFormat('Clash Squad');
+    setTrnName(
+      feeInr > 0
+        ? 'ESPORTS ARENA • Clash Squad 4v4 Cup'
+        : 'ESPORTS ARENA • Clash Squad 4v4 Free Cup'
+    );
+    setTrnMax(48);
+    setTrnTeamLimit(12);
+    setTrnEntryFee(feeInr);
+    setTrnFirstPrize(2500);
+    setTrnSecondPrize(1500);
+    setTrnReward(300);
+    setTrnDesc(
+      `Free Fire Clash Squad 4v4 • 12 Teams (48 Players) • 12 League Matches (2 Rounds) -> Top 4 Qualifiers -> Grand Final Match #15. Entry: ${feeInr > 0 ? `₹${feeInr}/Team` : 'Free (₹0)'} • 1st ₹2,500 • 2nd ₹1,500.`
+    );
+  }
+
+  async function handleSaveEditTournament(e) {
+    e.preventDefault();
+    if (!editingTrn) return;
+    setError('');
+    try {
+      await apiRequest(`/api/admin/tournaments/${editingTrn.id}`, {
+        method: 'PATCH',
+        body: {
+          name: editingTrn.name,
+          status: editingTrn.status,
+          entryFeeInr: Number(editingTrn.entryFeeInr || 0),
+          firstPrizeInr: Number(editingTrn.firstPrizeInr || 0),
+          secondPrizeInr: Number(editingTrn.secondPrizeInr || 0),
+          teamLimit: Number(editingTrn.teamLimit || 0),
+          playersPerTeam: Number(editingTrn.playersPerTeam || 4),
+          maxParticipants: Math.max(
+            2,
+            Number(editingTrn.teamLimit || 12) * Number(editingTrn.playersPerTeam || 4)
+          ),
+          tieBreakRule: editingTrn.tieBreakRule || 'head_to_head',
+        },
+      });
+      setEditingTrn(null);
+      setNotice('Tournament settings updated!');
+      await loadAdmin();
+    } catch (err) {
+      setError(err.message);
+    }
   }
 
   async function handleVerifyPayment(regId, approve) {
@@ -639,13 +690,29 @@ export default function AdminDashboardPage() {
             </h2>
             <div className="flex flex-wrap gap-2">
               {gameFilter === 'free-fire' && (
-                <button
-                  type="button"
-                  onClick={applySquadCupPreset}
-                  className="rounded-lg bg-amber-100 px-3 py-1 text-[11px] font-black text-amber-800 hover:bg-amber-200"
-                >
-                  Load 12-Team ₹400 Preset (₹2500 / ₹1500)
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => applyClashSquad4v4Preset(400)}
+                    className="rounded-lg bg-orange-600 px-3 py-1 text-[11px] font-black text-white hover:bg-orange-700"
+                  >
+                    CS 4v4 12-Team Cup (₹400)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyClashSquad4v4Preset(0)}
+                    className="rounded-lg bg-emerald-600 px-3 py-1 text-[11px] font-black text-white hover:bg-emerald-700"
+                  >
+                    CS 4v4 12-Team Free (₹0)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={applySquadCupPreset}
+                    className="rounded-lg bg-amber-100 px-3 py-1 text-[11px] font-black text-amber-800 hover:bg-amber-200"
+                  >
+                    Full Map 12-Team Preset
+                  </button>
+                </>
               )}
               <button
                 type="button"
@@ -840,13 +907,32 @@ export default function AdminDashboardPage() {
                 </select>
                 <button
                   type="button"
+                  onClick={() =>
+                    setEditingTrn({
+                      id: t.id,
+                      name: t.name,
+                      status: t.status,
+                      entryFeeInr: t.entryFeeInr ?? 0,
+                      firstPrizeInr: t.firstPrizeInr ?? 2500,
+                      secondPrizeInr: t.secondPrizeInr ?? 1500,
+                      teamLimit: t.teamLimit ?? 12,
+                      playersPerTeam: t.playersPerTeam || 4,
+                      tieBreakRule: t.tieBreakRule || 'head_to_head',
+                    })
+                  }
+                  className="rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-extrabold text-slate-700 hover:bg-slate-200"
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
                   onClick={() => {
                     setFixtureTrnId(t.id);
                     setSection('matches');
                   }}
                   className="rounded-xl bg-indigo-50 px-3 py-1.5 text-xs font-extrabold text-indigo-700 hover:bg-indigo-100"
                 >
-                  Slots &amp; Point Table
+                  {t.csState?.isClashSquad ? 'CS 4v4 Matches' : 'Slots & Point Table'}
                 </button>
                 {renderDeleteBtn(`trn-${t.id}`, `/api/admin/tournaments/${t.id}`, t.name)}
               </div>
@@ -1076,7 +1162,11 @@ export default function AdminDashboardPage() {
               </h2>
               <span className="rounded-full bg-amber-100 px-3 py-1 text-[11px] font-black text-amber-800">
                 Pending Approvals:{' '}
-                {data.registrations.filter((r) => r.status === 'pending_payment').length}
+                {
+                  data.registrations.filter(
+                    (r) => r.status === 'pending_payment' || r.status === 'pending_approval'
+                  ).length
+                }
               </span>
             </div>
             <div className="mt-3 space-y-2.5">
@@ -1087,7 +1177,7 @@ export default function AdminDashboardPage() {
                   <div
                     key={r.id}
                     className={`flex flex-col justify-between gap-3 rounded-xl border px-4 py-3 text-xs sm:flex-row sm:items-center ${
-                      r.status === 'pending_payment'
+                      r.status === 'pending_payment' || r.status === 'pending_approval'
                         ? 'border-amber-300 bg-amber-50/70'
                         : r.status === 'cancelled'
                           ? 'border-rose-200 bg-rose-50/50'
@@ -1101,7 +1191,7 @@ export default function AdminDashboardPage() {
                         </span>
                         <span
                           className={`rounded px-1.5 py-0.5 text-[9px] font-black uppercase ${
-                            r.status === 'pending_payment'
+                            r.status === 'pending_payment' || r.status === 'pending_approval'
                               ? 'bg-amber-200 text-amber-900'
                               : r.status === 'cancelled'
                                 ? 'bg-rose-200 text-rose-800'
@@ -1110,9 +1200,11 @@ export default function AdminDashboardPage() {
                         >
                           {r.status === 'pending_payment'
                             ? 'PENDING PAYMENT'
-                            : r.status === 'cancelled'
-                              ? 'REJECTED'
-                              : 'APPROVED'}
+                            : r.status === 'pending_approval'
+                              ? 'PENDING APPROVAL'
+                              : r.status === 'cancelled'
+                                ? 'REJECTED'
+                                : 'APPROVED'}
                         </span>
                         <strong>{r.player?.displayName || r.userId}</strong> &bull; {r.tournamentName}
                       </div>
@@ -1128,14 +1220,14 @@ export default function AdminDashboardPage() {
                     </div>
 
                     <div className="flex shrink-0 flex-wrap gap-2">
-                      {r.status === 'pending_payment' && (
+                      {(r.status === 'pending_payment' || r.status === 'pending_approval') && (
                         <>
                           <button
                             type="button"
                             onClick={() => handleVerifyPayment(r.id, true)}
                             className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-black text-white hover:bg-emerald-700"
                           >
-                            Approve Payment
+                            {r.status === 'pending_payment' ? 'Approve Payment' : 'Approve Team'}
                           </button>
                           <button
                             type="button"
@@ -1203,7 +1295,7 @@ export default function AdminDashboardPage() {
                   </select>
                 </div>
 
-                {activeTrn && (
+                {activeTrn && !activeTrn.csState?.isClashSquad && (
                   <div className="mt-4 flex flex-wrap gap-2">
                     <button
                       type="button"
@@ -1248,9 +1340,19 @@ export default function AdminDashboardPage() {
                 )}
               </div>
 
-              {activeTrn && <TeamRosterBanner tournament={activeTrn} />}
+              {activeTrn?.csState?.isClashSquad && (
+                <div className="rounded-2xl bg-slate-950 p-3 sm:p-5">
+                  <FreeFireClashSquadPanel
+                    tournament={activeTrn}
+                    isAdmin={true}
+                    onUpdated={loadAdmin}
+                  />
+                </div>
+              )}
 
-              {activeTrn && (
+              {activeTrn && !activeTrn.csState?.isClashSquad && <TeamRosterBanner tournament={activeTrn} />}
+
+              {activeTrn && !activeTrn.csState?.isClashSquad && (
                 <form
                   onSubmit={(e) => {
                     if (!ptCompetitorId && effectiveCompId) {
@@ -1430,7 +1532,7 @@ export default function AdminDashboardPage() {
               )}
 
               {/* Live Calculated Standings */}
-              {activeTrn && standings.length > 0 && (
+              {activeTrn && !activeTrn.csState?.isClashSquad && standings.length > 0 && (
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                   <h3 className="text-sm font-black text-slate-900">
                     Live Point Table Standings ({activeTrn.name})
@@ -1505,7 +1607,7 @@ export default function AdminDashboardPage() {
               )}
 
               {/* Fixtures List (VS Winner Selector + Delete) */}
-              {activeTrn && fixtures.length > 0 && (
+              {activeTrn && !activeTrn.csState?.isClashSquad && fixtures.length > 0 && (
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                   <h3 className="text-sm font-black text-slate-900">
                     Generated League &amp; VS Fixtures ({fixtures.length})
@@ -2525,6 +2627,118 @@ export default function AdminDashboardPage() {
           </div>
         )}
       </div>
+
+      {editingTrn && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={handleSaveEditTournament}
+            className="w-full max-w-md space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xl"
+          >
+            <h3 className="text-base font-black text-slate-900">Edit Tournament Details</h3>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold text-slate-600">Tournament Name</label>
+              <input
+                type="text"
+                required
+                value={editingTrn.name}
+                onChange={(e) => setEditingTrn({ ...editingTrn, name: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-slate-600">Status</label>
+                <select
+                  value={editingTrn.status}
+                  onChange={(e) => setEditingTrn({ ...editingTrn, status: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                >
+                  {[
+                    'draft',
+                    'published',
+                    'registration_open',
+                    'registration_closed',
+                    'upcoming',
+                    'ongoing',
+                    'completed',
+                    'cancelled',
+                  ].map((st) => (
+                    <option key={st} value={st}>
+                      {st.replace('_', ' ')}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-slate-600">Max Teams</label>
+                <input
+                  type="number"
+                  min={2}
+                  value={editingTrn.teamLimit}
+                  onChange={(e) => setEditingTrn({ ...editingTrn, teamLimit: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-slate-600">Entry Fee (₹)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={editingTrn.entryFeeInr}
+                  onChange={(e) => setEditingTrn({ ...editingTrn, entryFeeInr: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-slate-600">1st Prize (₹)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={editingTrn.firstPrizeInr}
+                  onChange={(e) => setEditingTrn({ ...editingTrn, firstPrizeInr: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-slate-600">2nd Prize (₹)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={editingTrn.secondPrizeInr}
+                  onChange={(e) => setEditingTrn({ ...editingTrn, secondPrizeInr: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-slate-600">Tie-Break Rule</label>
+                <select
+                  value={editingTrn.tieBreakRule || 'head_to_head'}
+                  onChange={(e) => setEditingTrn({ ...editingTrn, tieBreakRule: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                >
+                  <option value="head_to_head">Head-to-Head</option>
+                  <option value="slot_order">Seed Slot Order</option>
+                </select>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingTrn(null)}
+                className="rounded-xl bg-slate-100 px-4 py-2 text-xs font-bold text-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-black text-white"
+              >
+                Save Changes
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

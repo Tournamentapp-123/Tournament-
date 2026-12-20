@@ -24,6 +24,7 @@ import {
 import { apiRequest } from '../lib/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { GAME_BANNER_IMAGES, getTournamentImage } from '../lib/gameImages.js';
+import FreeFireClashSquadPanel from './FreeFireClashSquadPanel.jsx';
 import QrCodeBox from './QrCodeBox.jsx';
 import TeamRosterBanner from './TeamRosterBanner.jsx';
 
@@ -49,6 +50,8 @@ export default function TournamentHub({
   const [inGameId, setInGameId] = useState('');
   const [teamMode, setTeamMode] = useState('create');
   const [teamName, setTeamName] = useState('');
+  const [teamLogo, setTeamLogo] = useState('');
+  const [captainContact, setCaptainContact] = useState('');
   const [joinInviteCode, setJoinInviteCode] = useState('');
   const [squadMembers, setSquadMembers] = useState([
     { inGameName: '', inGameId: '' },
@@ -118,6 +121,8 @@ export default function TournamentHub({
         if (teamMode === 'join') body.joinInviteCode = joinInviteCode;
         else {
           body.teamName = teamName || `${inGameName}'s Squad`;
+          if (teamLogo) body.teamLogo = teamLogo;
+          if (captainContact) body.captainContact = captainContact;
           body.members = squadMembers.filter(
             (m) => m.inGameName.trim() && m.inGameId.trim()
           );
@@ -134,11 +139,15 @@ export default function TournamentHub({
       setNotice(
         Number(selectedTournament.entryFeeInr || 0) > 0
           ? 'Payment proof submitted! Waiting for Admin approval.'
-          : 'Registration Successfully Confirmed!'
+          : selectedTournament.csState?.isClashSquad
+            ? '4v4 Team submitted! Waiting for Admin approval.'
+            : 'Registration Successfully Confirmed!'
       );
       setInGameName('');
       setInGameId('');
       setTeamName('');
+      setTeamLogo('');
+      setCaptainContact('');
       setJoinInviteCode('');
       setPaymentRef('');
       setSquadMembers([
@@ -660,7 +669,8 @@ export default function TournamentHub({
               ) : selectedTournament.isRegistered ? (
                 <div
                   className={`space-y-3 rounded-xl border p-4 ${
-                    selectedTournament.myRegistration?.status === 'pending_payment'
+                    selectedTournament.myRegistration?.status === 'pending_payment' ||
+                    selectedTournament.myRegistration?.status === 'pending_approval'
                       ? 'border-amber-300 bg-amber-50/90'
                       : 'border-emerald-300 bg-emerald-50/80'
                   }`}
@@ -677,6 +687,16 @@ export default function TournamentHub({
                           {selectedTournament.myRegistration?.paymentRef}
                         </span>
                         . Once Admin approves from Admin Panel, you will see &quot;Registration Successfully&quot;.
+                      </p>
+                    </div>
+                  ) : selectedTournament.myRegistration?.status === 'pending_approval' ? (
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 text-xs font-black text-amber-800">
+                        <Clock className="h-4 w-4" />
+                        Team Submitted — Waiting for Admin Approval
+                      </div>
+                      <p className="text-[11px] text-amber-700">
+                        Your 4v4 Clash Squad roster ({selectedTournament.myRegistration?.inGameName}) is pending Admin review. Once 12 teams are approved, League Round 1 will begin.
                       </p>
                     </div>
                   ) : (
@@ -871,11 +891,31 @@ export default function TournamentHub({
                         <div className="space-y-2">
                           <input
                             type="text"
+                            required={Boolean(selectedTournament.csState?.isClashSquad)}
                             value={teamName}
                             onChange={(e) => setTeamName(e.target.value)}
                             placeholder="Team / Squad Name"
                             className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
                           />
+                          {selectedTournament.csState?.isClashSquad && (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                              <input
+                                type="url"
+                                value={teamLogo}
+                                onChange={(e) => setTeamLogo(e.target.value)}
+                                placeholder="Team Logo Image URL (optional)"
+                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                              />
+                              <input
+                                type="text"
+                                required
+                                value={captainContact}
+                                onChange={(e) => setCaptainContact(e.target.value)}
+                                placeholder="Captain WhatsApp / Contact No."
+                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"
+                              />
+                            </div>
+                          )}
                           <div className="space-y-1.5 rounded-xl border border-slate-200 bg-white p-2.5">
                             <div className="text-[10px] font-black uppercase text-slate-600">
                               Add Teammates ({/duo/i.test(selectedTournament.matchFormat) ? 'Player 2' : 'Max 4 Players Total in Squad'}) — Optional if joining by code
@@ -1004,8 +1044,21 @@ export default function TournamentHub({
                 </div>
               )}
 
-              {/* Registered Team Slots & Downloadable Team List Banner */}
-              <TeamRosterBanner tournament={selectedTournament} />
+              {/* Clash Squad 4v4 Automated 15-Match Hub (Free Fire Only) */}
+              {gameSlug === 'free-fire' && selectedTournament.csState?.isClashSquad ? (
+                <div className="rounded-2xl bg-slate-950 p-3 sm:p-4">
+                  <FreeFireClashSquadPanel
+                    tournament={selectedTournament}
+                    isAdmin={false}
+                    onUpdated={() => openDetails(selectedTournament.id)}
+                  />
+                </div>
+              ) : (
+                <>
+                  {/* Registered Team Slots & Downloadable Team List Banner */}
+                  <TeamRosterBanner tournament={selectedTournament} />
+                </>
+              )}
 
               {/* WhatsApp Group Quick Invite Button */}
               {selectedTournament.whatsappGroupUrl && !selectedTournament.isRegistered && (
@@ -1021,7 +1074,7 @@ export default function TournamentHub({
               )}
 
               {/* League Schedule / Team vs Team Fixtures / Knockout Finals */}
-              {selectedTournament.fixtures?.length > 0 && (
+              {!selectedTournament.csState?.isClashSquad && selectedTournament.fixtures?.length > 0 && (
                 <div className="space-y-2">
                   <h3 className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-slate-700">
                     <Swords className="h-4 w-4 text-blue-600" />
@@ -1083,7 +1136,8 @@ export default function TournamentHub({
               )}
 
               {/* Live Multi-Match League Point Table */}
-              {selectedTournament.standings?.some((s) => s.matchesPlayed > 0) && (
+              {!selectedTournament.csState?.isClashSquad &&
+                selectedTournament.standings?.some((s) => s.matchesPlayed > 0) && (
                 <div className="space-y-2">
                   <h3 className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-slate-700">
                     <Trophy className="h-4 w-4 text-amber-500" />
