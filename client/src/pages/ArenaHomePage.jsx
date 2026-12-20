@@ -126,6 +126,7 @@ export default function ArenaHomePage() {
               <img
                 src={bannerImageUrl}
                 alt={activeBanner.title}
+                decoding="async"
                 className="h-full w-full object-cover object-center transition-all duration-500"
               />
               <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-slate-950/75 via-slate-950/20 to-transparent" />
@@ -353,6 +354,8 @@ export default function ArenaHomePage() {
                 <img
                   src={card.image}
                   alt={card.title}
+                  loading="lazy"
+                  decoding="async"
                   className="h-full w-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
                 />
                 <span className="absolute right-1.5 top-1.5 rounded-md bg-black/55 px-1.5 py-0.5 text-[9px] font-black tracking-wider text-amber-300 backdrop-blur-sm">

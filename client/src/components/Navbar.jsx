@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Coins, Plus, Bell, Shield, Swords, LogIn } from 'lucide-react';
 import { apiRequest } from '../lib/api.js';
@@ -10,9 +10,18 @@ export default function Navbar() {
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const lastFetchedRef = useRef({ userId: null, at: 0 });
 
   useEffect(() => {
     if (!user) return;
+    const now = Date.now();
+    if (
+      lastFetchedRef.current.userId === user.id &&
+      now - lastFetchedRef.current.at < 30000
+    ) {
+      return;
+    }
+    lastFetchedRef.current = { userId: user.id, at: now };
     apiRequest('/api/arena/dashboard')
       .then((res) => {
         setNotifications(res.notifications || []);

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
@@ -7,22 +7,31 @@ import BottomNav from './components/BottomNav.jsx';
 import Footer from './components/Footer.jsx';
 import IntroSplash from './components/IntroSplash.jsx';
 import ArenaHomePage from './pages/ArenaHomePage.jsx';
-import FreeFirePage from './pages/FreeFirePage.jsx';
-import BgmiPage from './pages/BgmiPage.jsx';
-import PromotionsPage from './pages/PromotionsPage.jsx';
-import LeaderboardPage from './pages/LeaderboardPage.jsx';
-import RewardsPage from './pages/RewardsPage.jsx';
-import ProfilePage from './pages/ProfilePage.jsx';
 import AuthPage from './pages/AuthPage.jsx';
-import LudoHubPage from './pages/LudoHubPage.jsx';
-import LudoRoomsPage from './pages/LudoRoomsPage.jsx';
-import LudoPlayPage from './pages/LudoPlayPage.jsx';
-import LudoTournamentsPage from './pages/LudoTournamentsPage.jsx';
-import LudoHistoryPage from './pages/LudoHistoryPage.jsx';
-import AdminDashboardPage from './pages/AdminDashboardPage.jsx';
-import PrivacyPolicyPage from './pages/PrivacyPolicyPage.jsx';
-import TermsPage from './pages/TermsPage.jsx';
-import ContactSupportPage from './pages/ContactSupportPage.jsx';
+
+const FreeFirePage = lazy(() => import('./pages/FreeFirePage.jsx'));
+const BgmiPage = lazy(() => import('./pages/BgmiPage.jsx'));
+const PromotionsPage = lazy(() => import('./pages/PromotionsPage.jsx'));
+const LeaderboardPage = lazy(() => import('./pages/LeaderboardPage.jsx'));
+const RewardsPage = lazy(() => import('./pages/RewardsPage.jsx'));
+const ProfilePage = lazy(() => import('./pages/ProfilePage.jsx'));
+const LudoHubPage = lazy(() => import('./pages/LudoHubPage.jsx'));
+const LudoRoomsPage = lazy(() => import('./pages/LudoRoomsPage.jsx'));
+const LudoPlayPage = lazy(() => import('./pages/LudoPlayPage.jsx'));
+const LudoTournamentsPage = lazy(() => import('./pages/LudoTournamentsPage.jsx'));
+const LudoHistoryPage = lazy(() => import('./pages/LudoHistoryPage.jsx'));
+const AdminDashboardPage = lazy(() => import('./pages/AdminDashboardPage.jsx'));
+const PrivacyPolicyPage = lazy(() => import('./pages/PrivacyPolicyPage.jsx'));
+const TermsPage = lazy(() => import('./pages/TermsPage.jsx'));
+const ContactSupportPage = lazy(() => import('./pages/ContactSupportPage.jsx'));
+
+function PageSpinner() {
+  return (
+    <div className="flex min-h-[50vh] items-center justify-center">
+      <Loader2 className="h-7 w-7 animate-spin text-blue-600" />
+    </div>
+  );
+}
 
 function ProtectedRoute({ children }) {
   const { user, loading } = useAuth();
@@ -97,30 +106,23 @@ function AppShell() {
 
   return (
     <div className="relative min-h-screen overflow-x-hidden text-slate-900">
-      {/* Game-Themed Blurred Artwork Backdrop + Frosted Liquid Glass Veil */}
+      {/* Single Lightweight GPU-Promoted Blurred Game Backdrop */}
       {!isLudoGameScreen && (
-        <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+        <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-[#eef5ff]">
           <img
             src={themeBackdrop.image}
             alt=""
             aria-hidden="true"
-            className="h-full w-full scale-110 object-cover object-center opacity-75 blur-2xl saturate-150 transition-all duration-700"
+            decoding="async"
+            className="h-full w-full scale-105 transform-gpu object-cover object-center opacity-50 blur-xl saturate-125"
           />
-          <div
-            className={`absolute inset-0 bg-gradient-to-b ${themeBackdrop.veil} backdrop-blur-xl`}
-          />
-          <div
-            className={`liquid-blob absolute -left-24 -top-24 h-96 w-96 bg-gradient-to-br ${themeBackdrop.orb1} blur-3xl`}
-          />
-          <div
-            className={`liquid-blob-slow absolute right-[-80px] top-1/4 h-[26rem] w-[26rem] bg-gradient-to-br ${themeBackdrop.orb2} blur-3xl`}
-          />
-          <div className="liquid-blob absolute bottom-[-90px] left-1/3 h-80 w-80 bg-gradient-to-tr from-blue-300/35 via-purple-300/30 to-amber-200/35 blur-3xl" />
+          <div className={`absolute inset-0 bg-gradient-to-b ${themeBackdrop.veil}`} />
         </div>
       )}
       {!isLudoGameScreen && <Navbar />}
       <main className={isLudoGameScreen ? '' : 'pb-24'}>
-        <Routes>
+        <Suspense fallback={<PageSpinner />}>
+          <Routes>
           <Route path="/" element={<ArenaHomePage />} />
           <Route path="/login" element={<AuthPage />} />
           <Route path="/games/free-fire" element={<FreeFirePage />} />
@@ -196,7 +198,8 @@ function AppShell() {
             }
           />
           <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+          </Routes>
+        </Suspense>
         {!isLudoGameScreen && <Footer />}
       </main>
       {!isLudoGameScreen && <BottomNav />}

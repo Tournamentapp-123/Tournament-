@@ -27,35 +27,35 @@
 }
 
 .liquid-blob {
-  animation: liquidMorph 14s ease-in-out infinite;
-  will-change: transform, border-radius;
+  border-radius: 52% 48% 60% 40% / 48% 46% 54% 52%;
 }
 
 .liquid-blob-slow {
-  animation: liquidMorph 19s ease-in-out infinite reverse;
-  will-change: transform, border-radius;
+  border-radius: 44% 56% 48% 52% / 55% 42% 58% 45%;
 }
 
 .liquid-glass {
   background: linear-gradient(
     145deg,
-    rgba(255, 255, 255, 0.86) 0%,
-    rgba(255, 255, 255, 0.66) 100%
+    rgba(255, 255, 255, 0.9) 0%,
+    rgba(255, 255, 255, 0.78) 100%
   );
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  border: 1px solid rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transform: translateZ(0);
+  border: 1px solid rgba(255, 255, 255, 0.92);
   box-shadow:
-    0 10px 30px -8px rgba(37, 99, 235, 0.12),
-    0 4px 12px -4px rgba(15, 23, 42, 0.05),
+    0 8px 24px -8px rgba(37, 99, 235, 0.1),
+    0 3px 10px -4px rgba(15, 23, 42, 0.05),
     inset 0 1px 1px rgba(255, 255, 255, 0.95);
 }
 
 .liquid-nav {
-  background: rgba(255, 255, 255, 0.78);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  box-shadow: 0 8px 32px -12px rgba(37, 99, 235, 0.16);
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  transform: translateZ(0);
+  box-shadow: 0 6px 24px -10px rgba(37, 99, 235, 0.15);
 }
 
 .perspective-3d-stage {

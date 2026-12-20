@@ -159,6 +159,7 @@ export default function Game3DSlider({ gamesSummary = {} }) {
                 <img
                   src={g.image}
                   alt={g.name}
+                  decoding="async"
                   className="h-full w-full object-cover object-center transition-transform duration-500"
                 />
                 <div className="absolute right-2.5 top-2.5 z-10 flex h-8 w-8 items-center justify-center rounded-xl border border-white/30 bg-black/45 shadow-inner backdrop-blur-md">
