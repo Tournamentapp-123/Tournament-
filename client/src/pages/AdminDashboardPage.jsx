@@ -261,10 +261,13 @@ export default function AdminDashboardPage() {
           secondPrizeInr: Number(editingTrn.secondPrizeInr || 0),
           teamLimit: Number(editingTrn.teamLimit || 0),
           playersPerTeam: Number(editingTrn.playersPerTeam || 4),
-          maxParticipants: Math.max(
-            2,
-            Number(editingTrn.teamLimit || 12) * Number(editingTrn.playersPerTeam || 4)
-          ),
+          maxParticipants:
+            Number(editingTrn.teamLimit || 0) > 0
+              ? Math.max(2, Number(editingTrn.teamLimit) * Number(editingTrn.playersPerTeam || 4))
+              : Number(editingTrn.maxParticipants || 32),
+          registrationDeadline: editingTrn.registrationDeadline
+            ? new Date(editingTrn.registrationDeadline).toISOString()
+            : undefined,
           tieBreakRule: editingTrn.tieBreakRule || 'head_to_head',
         },
       });
@@ -932,6 +935,15 @@ export default function AdminDashboardPage() {
                       secondPrizeInr: t.secondPrizeInr ?? 1500,
                       teamLimit: t.teamLimit ?? 12,
                       playersPerTeam: t.playersPerTeam || 4,
+                      maxParticipants: t.maxParticipants || 48,
+                      registrationDeadline: t.registrationDeadline
+                        ? new Date(
+                            new Date(t.registrationDeadline).getTime() -
+                              new Date().getTimezoneOffset() * 60000
+                          )
+                            .toISOString()
+                            .slice(0, 16)
+                        : '',
                       tieBreakRule: t.tieBreakRule || 'head_to_head',
                     })
                   }
@@ -2685,12 +2697,25 @@ export default function AdminDashboardPage() {
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-bold text-slate-600">Max Teams</label>
+                <label className="mb-1 block text-[11px] font-bold text-slate-600">Max Teams (0 = Solo/Open)</label>
                 <input
                   type="number"
-                  min={2}
+                  min={0}
                   value={editingTrn.teamLimit}
                   onChange={(e) => setEditingTrn({ ...editingTrn, teamLimit: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div className="col-span-2">
+                <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                  Registration Deadline
+                </label>
+                <input
+                  type="datetime-local"
+                  value={editingTrn.registrationDeadline || ''}
+                  onChange={(e) =>
+                    setEditingTrn({ ...editingTrn, registrationDeadline: e.target.value })
+                  }
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
                 />
               </div>

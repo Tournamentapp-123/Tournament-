@@ -1154,7 +1154,8 @@ test('Free Fire Clash Squad 4v4 12-Team 15-Match Automated Tournament E2E', asyn
     assert.match(apkRes.headers.get('content-type') || '', /application\/vnd\.android\.package-archive/i);
     assert.match(apkRes.headers.get('content-disposition') || '', /ESPORTS-ARENA\.apk/);
 
-    // 12. Verify Upcoming & Registration Closed Tournaments Strictly Block Registration
+    // 12. Verify Upcoming & Registration Closed Block Registration + Auto-Extend Deadline on Reopen
+    const pastDeadline = new Date(Date.now() - 86400000).toISOString();
     const upTrn = await api(baseUrl, '/api/admin/tournaments', {
       method: 'POST',
       token: adminToken,
@@ -1163,6 +1164,7 @@ test('Free Fire Clash Squad 4v4 12-Team 15-Match Automated Tournament E2E', asyn
         name: 'Upcoming Guard Test Cup',
         matchFormat: 'Clash Squad',
         status: 'upcoming',
+        registrationDeadline: pastDeadline,
       },
     });
     assert.equal(upTrn.status, 201);
@@ -1190,6 +1192,22 @@ test('Free Fire Clash Squad 4v4 12-Team 15-Match Automated Tournament E2E', asyn
     });
     assert.equal(regWhileClosed.status, 400);
     assert.match(regWhileClosed.data.error, /closed/i);
+
+    // Switch to registration_open without passing deadline -> auto-extends expired deadline cleanly
+    const reopenRes = await api(baseUrl, `/api/admin/tournaments/${upId}`, {
+      method: 'PATCH',
+      token: adminToken,
+      body: { status: 'registration_open' },
+    });
+    assert.equal(reopenRes.status, 200);
+    assert.ok(new Date(reopenRes.data.tournament.registrationDeadline).getTime() > Date.now());
+
+    const regAfterOpen = await api(baseUrl, `/api/tournaments/${upId}/register`, {
+      method: 'POST',
+      token: extraUser.data.token,
+      body: { teamName: 'OpenedSquad', inGameName: 'Open1', inGameId: 'UID_OPEN_1' },
+    });
+    assert.equal(regAfterOpen.status, 201);
   } finally {
     await arena.close();
     if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);

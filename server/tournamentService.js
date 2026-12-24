@@ -444,7 +444,7 @@ export function createTournamentService(store, ludoService, broadcaster) {
       startDate: startDate || new Date(Date.now() + 86400000).toISOString().slice(0, 10),
       startTime: startTime || '20:00',
       registrationDeadline:
-        registrationDeadline || new Date(Date.now() + 86400000).toISOString(),
+        registrationDeadline || new Date(Date.now() + 7 * 86400000).toISOString(),
       maxParticipants: maxP,
       rules: String(rules || 'Fair play rules apply. Admin decisions are final.').trim(),
       scoringRules: scoringRules || {
@@ -524,6 +524,14 @@ export function createTournamentService(store, ludoService, broadcaster) {
         throw new Error('Invalid tournament status');
       }
       trn.status = updates.status;
+      // If Admin reopens / switches from Upcoming to Registration Open after old deadline expired, auto-extend deadline
+      if (
+        updates.status === 'registration_open' &&
+        updates.registrationDeadline === undefined &&
+        (!trn.registrationDeadline || new Date(trn.registrationDeadline).getTime() <= Date.now())
+      ) {
+        trn.registrationDeadline = new Date(Date.now() + 7 * 86400000).toISOString();
+      }
     }
     if (updates.maxParticipants !== undefined) {
       trn.maxParticipants = Math.max(2, Number(updates.maxParticipants));

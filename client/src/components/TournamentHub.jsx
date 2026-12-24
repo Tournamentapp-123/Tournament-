@@ -104,8 +104,8 @@ export default function TournamentHub({
   const [placement, setPlacement] = useState(1);
   const [kills, setKills] = useState(0);
 
-  async function loadAll() {
-    setLoading(true);
+  async function loadAll(silent = false) {
+    if (!silent) setLoading(true);
     try {
       const [trnRes, lbRes] = await Promise.all([
         apiRequest(`/api/tournaments?game=${gameSlug}`),
@@ -114,22 +114,22 @@ export default function TournamentHub({
       const list = trnRes.tournaments || [];
       setTournaments(list);
       setLeaderboard(lbRes.leaderboard || []);
-      if (selectedTournament) {
-        const refreshed = list.find((t) => t.id === selectedTournament.id);
-        if (refreshed) setSelectedTournament(refreshed);
-      }
+      setSelectedTournament((prev) => {
+        if (!prev) return null;
+        return list.find((t) => t.id === prev.id) || prev;
+      });
     } catch (err) {
       setError(err.message);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 
   useEffect(() => {
     loadAll();
     const unsub = arenaSocket.subscribe('arena');
-    const offTrn = arenaSocket.on('tournament_updated', () => loadAll());
-    const offCat = arenaSocket.on('tournament_catalog_updated', () => loadAll());
+    const offTrn = arenaSocket.on('tournament_updated', () => loadAll(true));
+    const offCat = arenaSocket.on('tournament_catalog_updated', () => loadAll(true));
     return () => {
       unsub?.();
       offTrn?.();
